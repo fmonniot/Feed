@@ -16,10 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -50,7 +48,9 @@ import eu.monniot.feed.ui.shell.ReportBigMidPaneState
 import eu.monniot.feed.ui.shell.WindowLayout
 import eu.monniot.feed.ui.theme.BigMidPaneCaughtUp
 import eu.monniot.feed.ui.theme.BigMidPaneFirstRun
-import eu.monniot.feed.ui.theme.FeedSnackbar
+import eu.monniot.feed.ui.shell.LocalShellSnackbarHostState
+import eu.monniot.feed.ui.theme.FeedSnackbarHost
+import eu.monniot.feed.ui.theme.FeedSnackbarVisuals
 import eu.monniot.feed.ui.theme.FeedTextButton
 import eu.monniot.feed.ui.theme.FeedTheme
 import eu.monniot.feed.ui.theme.FeedTone
@@ -86,25 +86,6 @@ private const val LOAD_MORE_THRESHOLD_ITEMS = 5
  */
 enum class ArticleFilter {
     All, Unread;
-}
-
-// ---------------------------------------------------------------------------
-// Snackbar visuals carrier
-// ---------------------------------------------------------------------------
-
-/**
- * [SnackbarVisuals] that also carries a [FeedTone], so the [SnackbarHost] render
- * lambda can pick the right tone for [FeedSnackbar] without sniffing the message
- * or action label. The three call sites (offline / rate-limit / server-unreachable)
- * map to info / warn / err.
- */
-private class FeedSnackbarVisuals(
-    val tone: FeedTone,
-    override val message: String,
-    override val actionLabel: String? = null,
-    override val duration: SnackbarDuration,
-) : SnackbarVisuals {
-    override val withDismissAction: Boolean = false
 }
 
 // ---------------------------------------------------------------------------
@@ -275,9 +256,12 @@ fun FeedScreenContent(
         if (selectedIds.isEmpty()) selectionMode = false
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    // Medium / Expanded: the shell owns one host centred on the content area (#143); this
+    // screen posts to it and skips its own. Compact / standalone: its own host, as before.
+    val shellSnackbarHost = LocalShellSnackbarHostState.current
+    val snackbarHostState = shellSnackbarHost ?: remember { SnackbarHostState() }
     val isPaused = rateLimitDuration != null
-    LaunchedEffect(isOffline, isPaused, serverUnreachable) {
+    LaunchedEffect(snackbarHostState, isOffline, isPaused, serverUnreachable) {
         when {
             isOffline -> snackbarHostState.showSnackbar(
                 FeedSnackbarVisuals(
@@ -474,18 +458,12 @@ fun FeedScreenContent(
             }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(16.dp),
-        ) { data ->
-            val tone = (data.visuals as? FeedSnackbarVisuals)?.tone ?: FeedTone.Info
-            FeedSnackbar(
-                tone = tone,
-                message = data.visuals.message,
-                action = data.visuals.actionLabel?.let { label -> label to { data.performAction() } },
-                persistent = data.visuals.duration == SnackbarDuration.Indefinite,
+        if (shellSnackbarHost == null) {
+            FeedSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp),
             )
         }
     }

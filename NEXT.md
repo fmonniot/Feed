@@ -26,7 +26,6 @@
 
 - **#141** — Hide / show the article list beside the reader (NAV-6) · android
 - **#142** — State survives fold / unfold / rotate (NAV-5) + reader font-size picker · android + shared
-- **#143** — Sheets, snackbars, big states and login on the inner screen _(only needs #139)_ · android
 - **#144** — Document per-layout testing and fold-safe state in CONTRIBUTING · android
 
 ---

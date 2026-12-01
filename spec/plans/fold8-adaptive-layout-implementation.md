@@ -147,14 +147,14 @@ Tests:
 
 - `FeedBottomSheet`: when layout ≠ Compact, the sheet column is `widthIn(max = 560.dp)`, centred in the content area (`padding(start = LocalContentStartInset)` on the alignment box); the scrim stays full-window (it already is — the Dialog is full-screen).
 - Snackbars (`FeedScreen`, `SubscriptionsScreen` hosts, `FeedSnackbar`): Medium/Expanded → `widthIn(max = 560.dp)` centred in the content area, 16dp above the bottom inset; Compact unchanged (16dp above the tab bar). In Expanded the list's snackbar host should sit at the shell level (centred on the content area, not the 360dp list pane) — move the host up or provide it via a CompositionLocal.
-- Big mid-pane states: replace the list **and** reader panes in Expanded (rail stays); same 320dp text column, vertically centred.
+- Big mid-pane states: replace the list **and** reader panes in Expanded (rail stays); same 320dp text column, vertically centred. **Moved to Phase 4 (#140)**: the panes they replace only exist there.
 - `LoginScreen`: non-Compact → `widthIn(max = 440.dp)` column centred horizontally and vertically on `panel`. With the IME visible (both panels): stop centring, top-align, `imePadding()`, and bring the focused field + Sign in into view (`BringIntoViewRequester` on focus).
 
 Tests:
 - `FeedBottomSheet`: Robolectric at `w933dp` — sheet width 560dp, horizontal centre = 76 + (933 − 76)/2; at `w475dp` full width.
 - `FeedSnackbarTest`: same width/centre assertions at Expanded.
 - `LoginScreenTest`: at `w933dp-h704dp-land` the form is 440dp wide and vertically centred; with a forced IME inset the Sign in button's bottom is above the IME top.
-- `BigMidPaneStateTest`: Expanded renders one state spanning list + reader area.
+- `BigMidPaneStateTest`: Expanded renders one state spanning list + reader area (with #140).
 
 ### Phase 8 — Docs and backlog
 

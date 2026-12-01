@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -77,5 +81,46 @@ fun FeedSnackbar(
                     .clickable(onClick = onClick),
             )
         }
+    }
+}
+
+/**
+ * [SnackbarVisuals] that also carries a [FeedTone], so a [SnackbarHost] render lambda can pick
+ * the right tone for [FeedSnackbar] without sniffing the message or action label. The three
+ * FeedScreen call sites (offline / rate-limit / server-unreachable) map to info / warn / err.
+ */
+class FeedSnackbarVisuals(
+    val tone: FeedTone,
+    override val message: String,
+    override val actionLabel: String? = null,
+    override val duration: SnackbarDuration,
+) : SnackbarVisuals {
+    override val withDismissAction: Boolean = false
+}
+
+/**
+ * A [SnackbarHost] that draws every snackbar as a [FeedSnackbar] (tone read from
+ * [FeedSnackbarVisuals], [FeedTone.Info] for plain visuals). Shared by the in-screen hosts
+ * (Compact) and the shell-level host (Medium / Expanded, see `LocalShellSnackbarHostState`).
+ *
+ * @param modifier         Applied to the host (position, gutters, max width).
+ * @param snackbarModifier Applied to each [FeedSnackbar]; the shell host passes `fillMaxWidth()`
+ *                         so the snackbar spans the (capped) host width.
+ */
+@Composable
+fun FeedSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    snackbarModifier: Modifier = Modifier,
+) {
+    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        val tone = (data.visuals as? FeedSnackbarVisuals)?.tone ?: FeedTone.Info
+        FeedSnackbar(
+            tone = tone,
+            message = data.visuals.message,
+            action = data.visuals.actionLabel?.let { label -> label to { data.performAction() } },
+            persistent = data.visuals.duration == SnackbarDuration.Indefinite,
+            modifier = snackbarModifier,
+        )
     }
 }
