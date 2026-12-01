@@ -95,6 +95,9 @@ open class FakeArticleStore(
                 }
         }.distinctUntilChanged()
 
+    override fun observeArticle(id: Int): Flow<Article?> =
+        _signal.map { _ -> backing.articles[id] }.distinctUntilChanged()
+
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> =
         _signal.map { _ -> backing.articles.values.count { !it.is_read && matchesFilter(it, filter) } }
             .distinctUntilChanged()

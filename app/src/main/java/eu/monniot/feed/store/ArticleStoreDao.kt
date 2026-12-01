@@ -82,6 +82,13 @@ interface ArticleStoreDao {
     """)
     fun observePageByFeed(feedId: Int, limit: Int, offset: Int): Flow<List<SyncArticleEntity>>
 
+    /**
+     * One article by primary key, independent of any window or filter. Emits `null`
+     * when the row is absent and re-emits when it changes (e.g. its read state).
+     */
+    @Query("SELECT * FROM sync_articles WHERE id = :id")
+    fun observeById(id: Int): Flow<SyncArticleEntity?>
+
     // ---- Read side: unread id sets (bulk-read fan-out) ----
 
     /** Ids of all unread articles, uncapped. Backs mark-all-read fan-out. */

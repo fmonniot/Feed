@@ -6,10 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import eu.monniot.feed.FeedDatabase
 import eu.monniot.feed.shared.api.Article
 import eu.monniot.feed.shared.sync.ArticleFilter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -379,6 +383,67 @@ class RoomArticleStoreTest {
 
         store.deleteByFeedId(10)
         assertEquals(1, store.observeTotalCount().first())
+    }
+
+    // ---- observeArticle (#138) ----
+
+    @Test
+    fun observeArticle_emitsThePresentArticle() = runTest {
+        store.upsert(listOf(article(1, feedId = 10), article(2, feedId = 20, title = "Second")))
+
+        val found = store.observeArticle(2).first()
+        assertEquals(2, found?.id)
+        assertEquals("Second", found?.title)
+        assertEquals(20, found?.feed_id)
+    }
+
+    @Test
+    fun observeArticle_emitsNullForAMissingId() = runTest {
+        store.upsert(listOf(article(1)))
+
+        assertNull(store.observeArticle(404).first())
+    }
+
+    @Test
+    fun observeArticle_resolvesAnArticleBeyondAnyPageWindow() = runTest {
+        // Oldest article sorts last; a 2-row window cannot contain it.
+        store.upsert(listOf(
+            article(1, published = 100L),
+            article(2, published = 200L),
+            article(3, published = 300L),
+        ))
+
+        assertEquals(listOf(3, 2), store.observePage(ArticleFilter.All, 0..1).first().map { it.id })
+        assertEquals(1, store.observeArticle(1).first()?.id)
+    }
+
+    @Test
+    fun observeArticle_emitsAgainWhenReadStateChanges() = runTest {
+        store.upsert(listOf(article(1, isRead = false)))
+
+        val emissions = Channel<Boolean?>(Channel.UNLIMITED)
+        val collector = launch(Dispatchers.Default) {
+            store.observeArticle(1).collect { emissions.send(it?.is_read) }
+        }
+        try {
+            assertEquals("initial emission is the unread article", false, emissions.receive())
+
+            store.markRead(1, true)
+
+            assertEquals("a read-state change re-emits the article", true, emissions.receive())
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun observeArticle_emitsNullOnceTheArticleIsDeleted() = runTest {
+        store.upsert(listOf(article(1)))
+        assertEquals(1, store.observeArticle(1).first()?.id)
+
+        store.deleteByIds(listOf(1L))
+
+        assertNull(store.observeArticle(1).first())
     }
 
     // ---- observeCount(filter) ----

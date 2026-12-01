@@ -57,6 +57,8 @@ class FeedViewModel(
     val totalCount get() = shared.totalCount
     val hasMore get() = shared.hasMore
     val selectedArticleId get() = shared.selectedArticleId
+    /** The open article, resolved by id (not from the [articleItems] page window). Non-null means a reader is showing. */
+    val selectedArticle get() = shared.selectedArticle
     val isLoggedIn get() = shared.isLoggedIn
     val username get() = shared.username
     val serverUrl get() = shared.serverUrl
@@ -97,6 +99,10 @@ class FeedViewModel(
     /** Selects which view the Unread/All tabs show: `showAll = false` is UnreadOnly, `true` is All. */
     fun selectFeed(feedId: Int?, showAll: Boolean = false) = shared.selectFeed(feedId, showAll)
     fun selectArticle(articleId: String?) = shared.selectArticle(articleId)
+    /** Opens [articleId] in the reader: selects it and marks it read. */
+    fun openArticle(articleId: String) = shared.openArticle(articleId)
+    /** Closes the reader by clearing the selection. */
+    fun closeArticle() = shared.closeArticle()
     /** Auto-poll lifecycle (#38) — wired to the Activity's ON_START / ON_STOP. */
     fun onForeground() = shared.onForeground()
     fun onBackground() = shared.onBackground()

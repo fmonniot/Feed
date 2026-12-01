@@ -2131,7 +2131,7 @@ would double-count. The bottom inset on scroll areas matters once there is no ta
 
 ---
 
-### #138 — Fold 8: open article as VM state + `ArticleStore.observeArticle` `[ ]`
+### #138 — Fold 8: open article as VM state + `ArticleStore.observeArticle` `[x]`
 
 Phase 2 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Replace
 the outer `reader/{articleId}` route with "`selectedArticleId != null` ⇒ a reader is
@@ -2151,6 +2151,19 @@ outlives a tab switch or a fold. No visual change on the cover. Depends on #137.
   page/filter; `RoomArticleStoreTest` and the web store test for `observeArticle`;
   `AdaptiveShellCompactTest` for READ-1b/READ-1c. `:shared:allTests`, `:web:jsTest`,
   `:app:testDebugUnitTest` green. (Add the contract case to #136's suite if it has landed.)
+
+**Implementation note:** the shared VM reads through `FeedRepository`, not `ArticleStore`
+directly, so `observeArticle(id)` was added to both: `ArticleStore.observeArticle(id):
+Flow<Article?>` (Room point query, IndexedDB point read re-run on each version bump, fakes)
+and `FeedRepository.observeArticle(id): Flow<ArticleItem?>`, which maps through the same
+`toArticleItem` as the list. `FeedViewModel.logout()` now clears the selection (it did not
+before). `MainTabShell` lost its `outerNavController` parameter (only the reader route used
+it); `FeedScreen.onArticleClick` is now an optional notification, the row tap calls
+`openArticle`. `AdaptiveShellContent` keeps the tab `NavHost` composed under the reader so
+list scroll survives (READ-1c); Medium / Expanded draw the reader like Compact until #139 /
+#140 replace the branch in its `when (layout)`. `ReaderScreen` now ends its scroll content
+above the navigation bar since no tab bar sits under it. #136's contract suite had not
+landed, so no contract case was added.
 
 ---
 

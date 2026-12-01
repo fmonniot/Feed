@@ -1,6 +1,7 @@
 package eu.monniot.feed.shared
 
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.flow.flowOf
 import eu.monniot.feed.shared.api.AuthApi
 import eu.monniot.feed.shared.api.Category
 import eu.monniot.feed.shared.api.Feed
@@ -55,6 +56,7 @@ class FeedViewModelErrorLoggingTest {
         override fun observePage(filter: ArticleFilter, window: IntRange): Flow<List<ArticleItem>> = MutableStateFlow(emptyList())
         override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> = MutableStateFlow(0)
         override fun observeTotalCount(): Flow<Int> = MutableStateFlow(0)
+        override fun observeArticle(id: Int): Flow<ArticleItem?> = flowOf(null)
         override fun observeCount(filter: ArticleFilter): Flow<Int> = MutableStateFlow(0)
         override suspend fun refresh() { throw boom }
         override suspend fun refreshUpstream(): eu.monniot.feed.shared.api.RefreshResult { throw boom }

@@ -63,6 +63,11 @@ class SharedFeedRepository(
             articles.map { it.toArticleItem(feeds) }
         }
 
+    override fun observeArticle(id: Int): Flow<ArticleItem?> =
+        store.observeArticle(id).combine(feedStore.observeAll()) { article, feeds ->
+            article?.toArticleItem(feeds)
+        }
+
     override fun observeCachedFeeds(): Flow<Map<Int, FeedMeta>> = feedStore.observeAll()
 
     override fun observeCachedCategories(): Flow<List<Category>> = categoryStore.observeAll()

@@ -24,7 +24,6 @@
 
 **Galaxy Z Fold 8 adaptive layout** _(plan: spec/plans/fold8-adaptive-layout-implementation.md; one PR per item, in order)_
 
-- **#138** — Open article as VM state + `ArticleStore.observeArticle` · shared + clients
 - **#139** — Navigation rail + centred Feeds / Settings column · android
 - **#140** — List-detail Unread / All on the inner screen (NAV-3, NAV-4, FEED-9, READ-6) · android
 - **#141** — Hide / show the article list beside the reader (NAV-6) · android

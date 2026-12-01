@@ -112,8 +112,13 @@ private class FeedSnackbarVisuals(
 @Composable
 fun FeedScreen(
     viewModel: FeedViewModel,
-    onArticleClick: (url: String, title: String) -> Unit,
     onRefresh: () -> Unit,
+    /**
+     * Notification that a row was tapped, fired after the VM opened it. Opening is VM
+     * state ([FeedViewModel.openArticle]: select + mark read) and the shell renders the
+     * reader from `selectedArticle`, so callers need not navigate from here.
+     */
+    onArticleClick: (articleId: String, title: String) -> Unit = { _, _ -> },
     onFirstRunPasteUrl: (() -> Unit)? = null,
     onFirstRunImportOpml: (() -> Unit)? = null,
     onBrowseAll: (() -> Unit)? = null,
@@ -159,7 +164,7 @@ fun FeedScreen(
         hasMore = hasMore,
         selectedArticleId = selectedArticleId,
         onArticleClick = { articleId, title ->
-            viewModel.selectArticle(articleId)
+            viewModel.openArticle(articleId)
             onArticleClick(articleId, title)
         },
         onRefresh = onRefresh,

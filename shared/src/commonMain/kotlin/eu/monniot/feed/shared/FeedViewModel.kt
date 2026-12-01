@@ -569,6 +569,22 @@ class FeedViewModel(
     private val _selectedArticleId = MutableStateFlow<String?>(null)
     val selectedArticleId: StateFlow<String?> = _selectedArticleId.asStateFlow()
 
+    /**
+     * The article behind [selectedArticleId], looked up **by id** via
+     * [FeedRepository.observeArticle] rather than in [articleItems]. The reader must keep
+     * resolving its article when the selection outlives the current page window or filter
+     * (a tab switch from Unread to All, a fold, an article that was just marked read and
+     * dropped out of the unread view). `null` when nothing is selected, the id is not
+     * numeric, or the article is not in the local mirror. "[selectedArticleId] != null"
+     * is the signal that a reader is showing; this carries what it renders.
+     */
+    val selectedArticle: StateFlow<ArticleItem?> = _selectedArticleId
+        .flatMapLatest { id ->
+            val intId = id?.toIntOrNull()
+            if (intId == null) flowOf(null) else repository.observeArticle(intId)
+        }
+        .stateIn(coroutineScope, SharingStarted.WhileSubscribed(5000), null)
+
     // Phase 2: User preferences
     private val _prefs = MutableStateFlow(userPrefs.snapshot())
     val prefs: StateFlow<UserPrefs.Snapshot> = _prefs.asStateFlow()
@@ -1139,6 +1155,9 @@ class FeedViewModel(
         cancelCacheSeed()
         _feeds.value = emptyList()
         _feedsLoaded.value = false
+        // The open article belongs to the account being signed out; don't carry the
+        // selection (and its keepArticleId pin) into the next session.
+        selectArticle(null)
         sessionManager.setUsername("")
         coroutineScope.launch {
             try { authApi.logout() } catch (e: Exception) { Logger.e(TAG, "logout() failed", e) }
@@ -1431,6 +1450,20 @@ class FeedViewModel(
         }
         _currentFilter.value = computeFilter()
     }
+
+    /**
+     * Open [articleId] in the reader: select it (so every layout renders the reader from
+     * [selectedArticle]) and mark it read. In the Unread view the selection pins it via
+     * [ArticleFilter.UnreadOnly.keepArticleId], so it stays listed until the user moves on.
+     * Selecting first guarantees the pin is in place before the read-state change lands.
+     */
+    fun openArticle(articleId: String) {
+        selectArticle(articleId)
+        markAsRead(articleId)
+    }
+
+    /** Close the reader: clears the selection (the opened article may now drop out of Unread). */
+    fun closeArticle() = selectArticle(null)
 
     fun selectArticle(articleId: String?) {
         _selectedArticleId.value = articleId

@@ -220,6 +220,12 @@ class IndexedDbArticleStore private constructor(
         }.distinctUntilChanged()
     }
 
+    override fun observeArticle(id: Int): Flow<Article?> {
+        return _version.map { _ ->
+            queryArticle(id)
+        }.distinctUntilChanged()
+    }
+
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> {
         return _version.map { _ ->
             queryUnreadCount(filter)
@@ -560,6 +566,15 @@ class IndexedDbArticleStore private constructor(
             }
 
             count
+        }
+    }
+
+    /** Point-read one article by primary key; `null` when it is not in the store. */
+    private suspend fun queryArticle(id: Int): Article? {
+        return withTransaction(STORE_ARTICLES, "readonly") { tx ->
+            val store = tx.objectStore(STORE_ARTICLES)
+            val result = awaitRequest(store.get(id))
+            if (result != null) jsToArticle(result) else null
         }
     }
 

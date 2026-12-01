@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -78,6 +78,7 @@ import eu.monniot.feed.shared.UiState
 import eu.monniot.feed.shared.data.Density
 import eu.monniot.feed.ui.feed.ArticleFilter
 import eu.monniot.feed.ui.feed.FeedScreenContent
+import eu.monniot.feed.ui.reader.ReaderScreen
 import eu.monniot.feed.shared.FeedUiItem
 import eu.monniot.feed.shared.api.Category
 import eu.monniot.feed.ui.subs.SubscriptionsScreenContent
@@ -91,7 +92,7 @@ import eu.monniot.feed.ui.theme.SourceSerif4
 // Tab destinations
 // ---------------------------------------------------------------------------
 
-private sealed class TabDestination(
+internal sealed class TabDestination(
     val route: String,
     val label: String,
     val icon: ImageVector,
@@ -215,7 +216,6 @@ fun TabScreenHeader(
 
 @Composable
 fun MainTabShell(
-    outerNavController: NavController,
     viewModel: FeedViewModel,
     onViewRawResponse: ((feedId: Int) -> Unit)? = null,
 ) {
@@ -230,6 +230,10 @@ fun MainTabShell(
     val categoryCount = categories.size
     val username by viewModel.username.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
+    // Open article = VM state, not a route: non-null means a reader is showing. Resolved by
+    // id (not from the article list's page window) so it survives tab switches and folds.
+    val selectedArticle by viewModel.selectedArticle.collectAsStateWithLifecycle()
+    val prefs by viewModel.prefs.collectAsStateWithLifecycle()
 
     // #108: the "N total" subtitle must reflect the FULL count matching the
     // current filter, not `articleItems.size` — that only counts the pages
@@ -280,8 +284,19 @@ fun MainTabShell(
         }
     }
 
-    MainTabShellContent(
+    AdaptiveShellContent(
+        layout = LocalWindowLayout.current,
         currentRoute = currentRoute,
+        selectedArticle = selectedArticle,
+        onCloseArticle = { viewModel.closeArticle() },
+        reader = { article ->
+            ReaderScreen(
+                article = article,
+                fontSize = prefs.fontSize,
+                onBack = { viewModel.closeArticle() },
+                onMarkAsUnread = { viewModel.markAsUnread(article.id) },
+            )
+        },
         onTabSelected = { route ->
             tabNavController.navigate(route) {
                 popUpTo(tabNavController.graph.findStartDestination().id) {
@@ -411,10 +426,6 @@ fun MainTabShell(
             composable(TabDestination.Unread.route) {
                 eu.monniot.feed.ui.feed.FeedScreen(
                     viewModel = viewModel,
-                    onArticleClick = { articleId, _ ->
-                        viewModel.markAsRead(articleId)
-                        outerNavController.navigate("reader/$articleId")
-                    },
                     onRefresh = { viewModel.syncFromServer() },
                     onFirstRunPasteUrl = { tabNavController.navigate(TabDestination.Feeds.route) },
                     onFirstRunImportOpml = { tabNavController.navigate(TabDestination.Settings.route) },
@@ -425,10 +436,6 @@ fun MainTabShell(
             composable(TabDestination.All.route) {
                 eu.monniot.feed.ui.feed.FeedScreen(
                     viewModel = viewModel,
-                    onArticleClick = { articleId, _ ->
-                        viewModel.markAsRead(articleId)
-                        outerNavController.navigate("reader/$articleId")
-                    },
                     onRefresh = { viewModel.syncFromServer() },
                     onFirstRunPasteUrl = { tabNavController.navigate(TabDestination.Feeds.route) },
                     onFirstRunImportOpml = { tabNavController.navigate(TabDestination.Settings.route) },
@@ -752,42 +759,111 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
 }
 
 // ---------------------------------------------------------------------------
-// MainTabShellContent — stateless, previewable
+// AdaptiveShellContent — stateless, previewable, Robolectric-renderable
 // ---------------------------------------------------------------------------
 
+/**
+ * The shell's layout, free of ViewModel and NavController so Robolectric can render it
+ * with fixtures (same pattern as `FeedScreenContent` / `SubscriptionsScreenContent`).
+ * [MainTabShell] is the VM-wired entry point.
+ *
+ * "[selectedArticle] != null" is the single signal that a reader is showing; each
+ * [layout] decides how to draw it, so a fold renders the same state differently instead
+ * of translating a back stack:
+ *
+ * - [WindowLayout.Compact]: the reader is drawn full-screen over the shell, tab bar hidden.
+ * - [WindowLayout.Medium] / [WindowLayout.Expanded]: not designed here yet. #139 adds the
+ *   navigation rail and #140 the list-detail panes. Until then they draw the reader
+ *   exactly like Compact. The `when (layout)` below is the branch point those tickets
+ *   replace.
+ *
+ * The tab content ([content], the inner tab `NavHost`) is composed at the same position
+ * whether or not a reader is showing, so list scroll positions and tab back stacks
+ * survive opening and closing an article (and, later, a fold). Only the chrome around it
+ * (tab bar) changes.
+ *
+ * @param currentRoute route of the selected tab ([TabDestination.route]).
+ * @param selectedArticle the open article, or null when no reader is showing.
+ * @param onTabSelected a tab-bar item was tapped.
+ * @param onCloseArticle clear the selection (system back while a reader is showing).
+ * @param topBar the per-tab header.
+ * @param reader draws the reader for the given article; must fill its constraints.
+ * @param content the inner tab host.
+ */
 @Composable
-private fun MainTabShellContent(
+internal fun AdaptiveShellContent(
+    layout: WindowLayout,
     currentRoute: String,
+    selectedArticle: ArticleItem?,
     onTabSelected: (String) -> Unit,
+    onCloseArticle: () -> Unit,
     topBar: @Composable () -> Unit = {},
+    reader: @Composable (ArticleItem) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Scaffold(
-        topBar = topBar,
-        bottomBar = {
-            FeedTabBar(
-                currentRoute = currentRoute,
-                onNavigate = onTabSelected,
-            )
-        },
-        contentWindowInsets = WindowInsets(0),
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            content()
+    val colors = LocalFeedColors.current
+    val readerCoversShell = when (layout) {
+        // #139 (rail) / #140 (list-detail panes) replace the Medium and Expanded branches.
+        WindowLayout.Compact,
+        WindowLayout.Medium,
+        WindowLayout.Expanded -> selectedArticle != null
+    }
+
+    // Back closes the reader first. The reader registers the same handler for itself
+    // (so it also works standalone); this one keeps the shell correct for any `reader` slot.
+    BackHandler(enabled = readerCoversShell, onBack = onCloseArticle)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = topBar,
+            bottomBar = {
+                // Hidden while the reader covers the shell: the reader owns the whole screen.
+                if (!readerCoversShell) {
+                    FeedTabBar(
+                        currentRoute = currentRoute,
+                        onNavigate = onTabSelected,
+                    )
+                }
+            },
+            contentWindowInsets = WindowInsets(0),
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                content()
+            }
+        }
+
+        if (readerCoversShell && selectedArticle != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.bg)
+                    // Swallow touches so non-interactive reader areas don't fall through
+                    // to the list composed underneath.
+                    .pointerInput(Unit) {}
+                    .testTag(READER_OVERLAY_TAG),
+            ) {
+                reader(selectedArticle)
+            }
         }
     }
 }
+
+/** Test tag on the bottom tab bar. */
+internal const val TAB_BAR_TAG = "shell_tab_bar"
+
+/** Test tag on the container that draws the reader over the shell. */
+internal const val READER_OVERLAY_TAG = "shell_reader_overlay"
 
 // ---------------------------------------------------------------------------
 // FeedTabBar — extracted so it can be previewed without a NavController
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun FeedTabBar(
+internal fun FeedTabBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
 ) {
@@ -800,6 +876,7 @@ private fun FeedTabBar(
         containerColor = barBackground,
         tonalElevation = 0.dp,
         modifier = Modifier
+            .testTag(TAB_BAR_TAG)
             .drawBehind {
                 drawLine(
                     color = borderColor,
@@ -900,7 +977,11 @@ private fun ShellUnreadPreview() {
     val unread = shellPreviewArticles.count { !it.isRead }
     val total = shellPreviewArticles.size
     FeedTheme {
-        MainTabShellContent(
+        AdaptiveShellContent(
+            layout = WindowLayout.Compact,
+            selectedArticle = null,
+            onCloseArticle = {},
+            reader = {},
             currentRoute = TabDestination.Unread.route,
             onTabSelected = {},
             topBar = {
@@ -930,7 +1011,11 @@ private fun ShellAllArticlesPreview() {
     val unread = shellPreviewArticles.count { !it.isRead }
     val total = shellPreviewArticles.size
     FeedTheme {
-        MainTabShellContent(
+        AdaptiveShellContent(
+            layout = WindowLayout.Compact,
+            selectedArticle = null,
+            onCloseArticle = {},
+            reader = {},
             currentRoute = TabDestination.All.route,
             onTabSelected = {},
             topBar = {
@@ -968,7 +1053,11 @@ private fun ShellFeedsPreview() {
         Category(id = 2, name = "Tech", position = 1),
     )
     FeedTheme {
-        MainTabShellContent(
+        AdaptiveShellContent(
+            layout = WindowLayout.Compact,
+            selectedArticle = null,
+            onCloseArticle = {},
+            reader = {},
             currentRoute = TabDestination.Feeds.route,
             onTabSelected = {},
             topBar = {

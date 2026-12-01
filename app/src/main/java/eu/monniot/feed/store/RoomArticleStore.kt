@@ -35,6 +35,9 @@ class RoomArticleStore(private val db: RoomDatabase, private val dao: ArticleSto
         return flow.map { entities -> entities.map { it.toArticle() } }
     }
 
+    override fun observeArticle(id: Int): Flow<Article?> =
+        dao.observeById(id).map { it?.toArticle() }
+
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> = when (filter) {
         is ArticleFilter.All -> dao.observeUnreadCountAll()
         // UnreadOnly: "unread count of unread articles" == global unread count.

@@ -84,6 +84,7 @@ internal class SubsFakeFeedRepository(
     override fun observePage(filter: ArticleFilter, window: IntRange): Flow<List<ArticleItem>> = flowOf(emptyList())
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> = flowOf(0)
     override fun observeTotalCount(): Flow<Int> = flowOf(0)
+    override fun observeArticle(id: Int): Flow<ArticleItem?> = flowOf(null)
     override fun observeCount(filter: ArticleFilter): Flow<Int> = flowOf(0)
 
     override suspend fun getFeeds(): List<Feed> = feeds.sortedBy { it.position }
