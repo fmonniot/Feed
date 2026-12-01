@@ -46,6 +46,7 @@ import eu.monniot.feed.shared.data.Density
 import eu.monniot.feed.ui.shell.ListBottomPadding
 import eu.monniot.feed.ui.shell.LocalWindowLayout
 import eu.monniot.feed.ui.shell.ReportBigMidPaneState
+import eu.monniot.feed.ui.shell.railBottomInset
 import eu.monniot.feed.ui.shell.WindowLayout
 import eu.monniot.feed.ui.theme.BigMidPaneCaughtUp
 import eu.monniot.feed.ui.theme.BigMidPaneFirstRun
@@ -213,7 +214,11 @@ fun FeedScreenContent(
      * Medium the list is not visible while a reader is open.
      */
     highlightOpenArticle: Boolean = false,
-    /** Extra scroll padding after the last row (no tab bar below it on Medium / Expanded). */
+    /**
+     * Extra scroll padding after the last row (no tab bar below it on Medium / Expanded). The
+     * list adds the navigation-bar inset ([railBottomInset]) on top of it, so the end of the
+     * list clears the gesture bar by `inset + this` while the rows scroll behind the bar (BUG-66).
+     */
     listBottomPadding: Dp = 0.dp,
     onArticleClick: (url: String, title: String) -> Unit,
     onRefresh: () -> Unit,
@@ -341,7 +346,9 @@ fun FeedScreenContent(
                 // flight — showing an empty state here would flash before cached
                 // articles arrive.
                 if (articlesLoaded) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    // Not a scroll area: keep the empty / big mid-pane states clear of the
+                    // gesture bar themselves (BUG-66; 0dp on Compact).
+                    Box(modifier = Modifier.fillMaxSize().padding(bottom = railBottomInset())) {
                         if (feedsLoaded && feedCount == 0 && onFirstRunPasteUrl != null && onFirstRunImportOpml != null) {
                             BigMidPaneFirstRun(
                                 onPasteUrl = onFirstRunPasteUrl,
@@ -423,7 +430,7 @@ fun FeedScreenContent(
 
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(bottom = listBottomPadding),
+                    contentPadding = PaddingValues(bottom = listBottomPadding + railBottomInset()),
                     modifier = Modifier
                         .fillMaxSize()
                         .lazyColumnScrollbar(listState),

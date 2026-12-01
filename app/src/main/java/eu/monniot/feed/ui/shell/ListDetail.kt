@@ -1,5 +1,8 @@
 package eu.monniot.feed.ui.shell
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -14,6 +17,19 @@ val ListPaneWidth: Dp = 360.dp
 
 /** Bottom scroll padding of an article list that has no tab bar below it (VISUAL_SPEC: inset + 24). */
 val ListBottomPadding: Dp = 24.dp
+
+/**
+ * Navigation-bar (gesture bar) bottom inset that a scroll area must add to its OWN bottom content
+ * padding so its last row clears the bar while the rows scroll behind it (BUG-66). Non-zero in
+ * rail mode only (Medium / Expanded: no tab bar below the content, so nothing else clears the
+ * bar); 0dp on Compact, where the tab bar already carries the inset, so it is never counted
+ * twice. The shell deliberately does not pad the content box with it: that would shrink the
+ * viewport and leave a blank strip under the gesture handle.
+ */
+@Composable
+internal fun railBottomInset(): Dp =
+    if (LocalWindowLayout.current == WindowLayout.Compact) 0.dp
+    else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** Test tag on the 1px hairline between the list pane and the reader pane (Expanded). */
 internal const val LIST_PANE_DIVIDER_TAG = "list_pane_divider"

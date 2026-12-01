@@ -23,10 +23,6 @@
 - **BUG-54** — Article doesn't render correctly (feed.ashelia.xyz #346/feed/2) · web
 - **#145** — Web: reader `Aa` opens the font-size picker (READ-3) instead of cycling 14 / 18 / 22 · web
 
-**Inner screen (Fold 8) follow-ups**
-
-- **BUG-66** — Rail mode: scroll areas stop above the gesture bar instead of scrolling behind it _(fix on top of the Fold 8 stack, #139)_ · android
-
 ---
 
 ## Tier 3 — Background

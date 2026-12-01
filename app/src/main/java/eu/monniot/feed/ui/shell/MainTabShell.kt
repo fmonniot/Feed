@@ -954,19 +954,12 @@ internal fun AdaptiveShellContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(innerPadding)
-                                // Compact: the tab bar (inside innerPadding) already clears
-                                // the navigation bar. In rail mode nothing else does, so the
-                                // scroll areas (Unread / All / Feeds / Settings) get the
-                                // bottom inset here; applied only in rail mode so it is never
-                                // counted twice.
-                                .then(
-                                    if (railMode) {
-                                        Modifier.windowInsetsPadding(
-                                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-                                        )
-                                    } else Modifier,
-                                ),
+                                // No navigation-bar padding here, even in rail mode: it would
+                                // shrink the scroll areas' viewport and leave a blank strip under
+                                // the gesture handle (BUG-66). Each scroll area adds
+                                // [railBottomInset] to its own bottom content padding instead, so
+                                // rows scroll behind the bar and only the end is padded.
+                                .padding(innerPadding),
                         ) {
                             content()
                         }
