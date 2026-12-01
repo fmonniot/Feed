@@ -25,7 +25,7 @@ import eu.monniot.feed.ui.theme.SourceSerif4
  * The "Feed." brand wordmark: the word "Feed" in Source Serif 4 Medium followed by a
  * baseline-aligned accent dot. Canonical proportions from
  * spec/story-board/feed-icon-set.jsx — dot = 15% of font-size, gap = 0.07em,
- * tracking −0.02em, bottoms flush.
+ * tracking −0.02em by default (the rail passes −0.01em, as in the story board), bottoms flush.
  */
 @Composable
 fun FeedWordmark(
@@ -33,6 +33,7 @@ fun FeedWordmark(
     fontSize: TextUnit = 34.sp,
     color: Color = LocalFeedColors.current.ink,
     accent: Color = LocalFeedColors.current.accent,
+    letterSpacing: TextUnit = (-0.02).em,
 ) {
     val density = LocalDensity.current
     val px = with(density) { fontSize.toPx() }
@@ -45,7 +46,7 @@ fun FeedWordmark(
             fontWeight = FontWeight.Medium,
             fontSize = fontSize,
             lineHeight = fontSize, // line-height 1.0
-            letterSpacing = (-0.02).em,
+            letterSpacing = letterSpacing,
             color = color,
         )
         Spacer(Modifier.width(gap))

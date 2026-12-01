@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.navigationBars
@@ -57,6 +62,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -412,6 +418,12 @@ const val READER_BACK_TAG = "reader_back"
 /** Test tag on the hide / show list button (SideBySide only, when a toggle is wired). */
 const val READER_TOGGLE_LIST_TAG = "reader_toggle_list"
 
+/** Tag on the left chevron inside the toggle while the list is shown (the action is "Hide list"). */
+const val READER_TOGGLE_LIST_HIDE_ICON_TAG = "reader_toggle_list_icon_hide"
+
+/** Tag on the right chevron inside the toggle while the list is hidden (the action is "Show list"). */
+const val READER_TOGGLE_LIST_SHOW_ICON_TAG = "reader_toggle_list_icon_show"
+
 /** Test tag on the `Aa` font-size button in the reader's top-bar cluster. */
 const val READER_FONT_SIZE_BUTTON_TAG = "reader_font_size_button"
 
@@ -434,10 +446,10 @@ const val READER_FONT_SIZE_BUTTON_TAG = "reader_font_size_button"
  *                  which has no back affordance and leaves system back to the host.
  * @param variant   how the reader is hosted; see [ReaderVariant].
  * @param onToggleList [ReaderVariant.SideBySide] only: when non-null the top bar shows the
- *                  `⇤` / `⇥` reader-shape button that hides / shows the list pane (NAV-6);
+ *                  left / right chevron reader-shape button that hides / shows the list pane (NAV-6);
  *                  null renders no button, so there is never a dead one.
- * @param listHidden whether the list pane is currently hidden: flips the button to `⇥`
- *                  "Show list" (otherwise `⇤` "Hide list").
+ * @param listHidden whether the list pane is currently hidden: flips the chevron to point right
+ *                  "Show list" (otherwise a left chevron, "Hide list").
  * @param onOpenExternally  called with [article]'s url when the "↗ Open" button or the
  *                          footer URL is tapped (BUG-32 / READ-5); defaults to
  *                          [LocalUriHandler.openUri], which fires an `ACTION_VIEW` intent.
@@ -767,8 +779,14 @@ fun ReaderTopBar(
                 ) {
                     if (onToggleList != null) {
                         val label = if (listHidden) "Show list" else "Hide list"
-                        TopBarButton(
-                            label = if (listHidden) "⇥" else "⇤",
+                        // A chevron, not the `⇤` / `⇥` text glyphs: those render far smaller
+                        // and lighter than the neighbouring `↩` / `Aa` / `↗ Open` labels and
+                        // read as an empty box. Points left to hide the list, right to show it.
+                        TopBarIconButton(
+                            icon = if (listHidden) Icons.AutoMirrored.Filled.KeyboardArrowRight
+                            else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            iconTag = if (listHidden) READER_TOGGLE_LIST_SHOW_ICON_TAG
+                            else READER_TOGGLE_LIST_HIDE_ICON_TAG,
                             onClick = onToggleList,
                             modifier = Modifier
                                 .semantics { contentDescription = label }
@@ -859,6 +877,40 @@ private fun TopBarButton(
             .padding(sizeTokens.contentPadding)
             .wrapContentHeight(Alignment.CenterVertically),
     )
+}
+
+/**
+ * [TopBarButton]'s chrome (Small tier padding, 4dp corner radius, 1dp border, `panel` fill) around
+ * an icon instead of a text label. The 20dp glyph in the 6dp vertical padding makes the button the
+ * same 32dp tall as its text neighbours; the icon is `ink2` like their labels. [iconTag] tags the
+ * icon (unmerged) so tests can tell which way a chevron points.
+ */
+@Composable
+private fun TopBarIconButton(
+    icon: ImageVector,
+    iconTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalFeedColors.current
+    val sizeTokens = ButtonSize.Small.tokens()
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = sizeTokens.minHeight)
+            .background(color = colors.panel, shape = RoundedCornerShape(4.dp))
+            .border(width = 1.dp, color = colors.border, shape = RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(sizeTokens.contentPadding),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null, // the button's own description ("Hide list" / "Show list") speaks
+            tint = colors.ink2,
+            modifier = Modifier.size(20.dp).testTag(iconTag),
+        )
+    }
 }
 
 private val previewReaderArticle = ArticleItem(

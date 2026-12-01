@@ -1,16 +1,28 @@
 package eu.monniot.feed.ui.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.em
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -37,12 +49,10 @@ internal const val NAV_RAIL_TAG = "shell_nav_rail"
 internal fun navItemTag(route: String) = "nav_item_$route"
 
 /**
- * One tab destination — glyph in an accent-soft pill over a label, accent when [selected],
- * `ink3` otherwise. The single item shared by [FeedTabBar] (Compact) and [FeedNavRail]
- * (Medium / Expanded), so the two chromes can't drift apart (VISUAL_SPEC: the rail's
- * destinations are "identical to the tab bar"). It is a [RowScope] extension because it
- * carries a `weight(1f)`: the tab bar lays four of them in a row, the rail wraps each in a
- * rail-wide row.
+ * One bottom-tab-bar destination — glyph in an accent-soft pill over a label, accent when
+ * [selected], `ink3` otherwise. Used by [FeedTabBar] (Compact) only; the rail has its own,
+ * more compact [RailDestinationItem]. It is a [RowScope] extension because it carries a
+ * `weight(1f)`: the tab bar lays four of them in a row.
  */
 @Composable
 internal fun RowScope.NavDestinationItem(
@@ -82,6 +92,66 @@ internal fun RowScope.NavDestinationItem(
         ),
     )
 }
+
+/**
+ * One rail destination, sized like the story board's `FoldRail` (the rail is chrome, so it is
+ * much lighter than the tab bar's Material item): full rail width, 8dp vertical padding; an
+ * 18dp glyph in a fully rounded pill with 4dp x 18dp padding (`accentSoft` when [selected],
+ * transparent otherwise); 3dp gap; a 10sp label, weight 600 when selected / 500 otherwise.
+ * `accent` when selected, `ink3` otherwise. About 57dp tall (the Material bar item is ~80dp).
+ * Selected-state semantics match [NavDestinationItem] (a selectable tab carrying
+ * [navItemTag]).
+ */
+@Composable
+internal fun RailDestinationItem(
+    destination: TabDestination,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalFeedColors.current
+    val typography = LocalFeedTypography.current
+    val contentColor = if (selected) colors.accent else colors.ink3
+
+    Column(
+        modifier = modifier
+            .testTag(navItemTag(destination.route))
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (selected) colors.accentSoft else Color.Transparent)
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+        ) {
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = destination.label,
+                tint = contentColor,
+                modifier = Modifier.size(RailIconSize).testTag(railIconTag(destination.route)),
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = destination.label,
+            style = typography.navItem.copy(
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = contentColor,
+        )
+    }
+}
+
+/** Glyph size inside a rail destination's pill (story board `FoldRail`: 18). */
+internal val RailIconSize: Dp = 18.dp
+
+/** Test tag on a rail destination's glyph: `nav_rail_icon_<route>`. */
+internal fun railIconTag(route: String) = "nav_rail_icon_$route"
 
 /**
  * The left navigation rail shown from 600dp up in place of the bottom tab bar (VISUAL_SPEC §Mobile
@@ -124,19 +194,20 @@ internal fun FeedNavRail(
                 .align(Alignment.TopCenter)
                 .padding(top = RailWordmarkNudge),
             fontSize = 15.sp,
+            letterSpacing = (-0.01).em, // story board `FoldRail` wordmark; the login one keeps -0.02em
         )
         Column(
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier.align(Alignment.Center).width(NavRailWidth),
+            // Story board `FoldRail`: 4dp between destinations.
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             tabDestinations.forEach { destination ->
-                Row(modifier = Modifier.width(NavRailWidth)) {
-                    NavDestinationItem(
-                        destination = destination,
-                        selected = currentRoute == destination.route,
-                        onClick = { onNavigate(destination.route) },
-                    )
-                }
+                RailDestinationItem(
+                    destination = destination,
+                    selected = currentRoute == destination.route,
+                    onClick = { onNavigate(destination.route) },
+                )
             }
         }
     }

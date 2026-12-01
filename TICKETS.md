@@ -2188,7 +2188,8 @@ render as a 640dp centred column (VISUAL_SPEC §Mobile (Android) · Inner screen
 
 **Implementation note:** new `ui/shell/FeedNavRail.kt` holds `FeedNavRail` and the shared
 `RowScope.NavDestinationItem` (the Material `NavigationBarItem` styling the tab bar already
-had, now used by both chromes, tagged `nav_item_<route>`); new `ui/shell/CenteredColumnPane.kt`
+had, first used by both chromes, tagged `nav_item_<route>`; the rail later got its own
+compact `RailDestinationItem` per the story board, the tab bar keeps this one); new `ui/shell/CenteredColumnPane.kt`
 holds the 640dp column wrapper. `AdaptiveShellContent` is now one `Row { rail?; Box { Pane >
 Scaffold > content() } }` in every layout (only the rail and the tab bar slot are
 conditional), and provides `LocalContentStartInset = NavRailWidth` under the rail. The column
@@ -2197,7 +2198,9 @@ Settings and the layout is not Compact. In rail mode the content area gets the n
 bottom inset (Compact still gets it from the tab bar, never both). The reader is still the
 interim overlay, now confined to the area right of the rail, and a rail tap while it is open
 closes it first; #140 replaces it at the `readerCoversShell` branch. The wordmark reuses
-`FeedWordmark` at 15sp (tracking -0.02em rather than the story board's -0.01em). Story-board
+`FeedWordmark` at 15sp (tracking was -0.02em rather than the story board's -0.01em; fixed in
+the review-polish PR, which also gave the rail its own compact `RailDestinationItem` and moved
+the rail-mode bottom inset from the content box into each scroll area: BUG-66). Story-board
 visual comparison (`paper-inner-landscape` / `paper-inner-portrait`) is pending on a device.
 
 ---

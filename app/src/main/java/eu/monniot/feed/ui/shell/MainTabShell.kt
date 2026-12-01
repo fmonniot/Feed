@@ -844,7 +844,7 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  * @param listHidden NAV-6: the user asked to hide the list beside the reader. Only effective in
  *   [WindowLayout.Expanded] on Unread / All with an article open; ignored (not cleared) otherwise.
  *   While effective the list is still composed, so its scroll position is kept.
- * @param onListHiddenChange `⇤` / `⇥` / system back changed [listHidden].
+ * @param onListHiddenChange the hide / show-list chevron or system back changed [listHidden].
  * @param content the inner tab host.
  */
 @Composable
@@ -954,19 +954,12 @@ internal fun AdaptiveShellContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(innerPadding)
-                                // Compact: the tab bar (inside innerPadding) already clears
-                                // the navigation bar. In rail mode nothing else does, so the
-                                // scroll areas (Unread / All / Feeds / Settings) get the
-                                // bottom inset here; applied only in rail mode so it is never
-                                // counted twice.
-                                .then(
-                                    if (railMode) {
-                                        Modifier.windowInsetsPadding(
-                                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-                                        )
-                                    } else Modifier,
-                                ),
+                                // No navigation-bar padding here, even in rail mode: it would
+                                // shrink the scroll areas' viewport and leave a blank strip under
+                                // the gesture handle (BUG-66). Each scroll area adds
+                                // [railBottomInset] to its own bottom content padding instead, so
+                                // rows scroll behind the bar and only the end is padded.
+                                .padding(innerPadding),
                         ) {
                             content()
                         }

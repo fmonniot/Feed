@@ -43,6 +43,7 @@ import eu.monniot.feed.shared.data.KeepArticles
 import eu.monniot.feed.shared.data.RefreshInterval
 import eu.monniot.feed.shared.data.UserPrefs
 import eu.monniot.feed.ui.subs.FeedBottomSheet
+import eu.monniot.feed.ui.shell.railBottomInset
 import eu.monniot.feed.ui.theme.FeedTheme
 import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
@@ -224,7 +225,7 @@ fun SettingsScreenContent(
         // ---- Settings list ----
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 24.dp + railBottomInset()), // BUG-66
         ) {
             // === Reading section ===
             item { SectionHeader(label = "Reading") }

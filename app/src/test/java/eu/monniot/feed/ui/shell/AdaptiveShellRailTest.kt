@@ -15,6 +15,16 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -27,6 +37,15 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import eu.monniot.feed.shared.ArticleItem
+import eu.monniot.feed.shared.FeedUiItem
+import eu.monniot.feed.shared.data.Density
+import eu.monniot.feed.shared.data.KeepArticles
+import eu.monniot.feed.shared.data.RefreshInterval
+import eu.monniot.feed.shared.data.UserPrefs
+import eu.monniot.feed.ui.feed.ArticleFilter
+import eu.monniot.feed.ui.feed.FeedScreenContent
+import eu.monniot.feed.ui.settings.SettingsScreenContent
+import eu.monniot.feed.ui.subs.SubscriptionsScreenContent
 import eu.monniot.feed.ui.reader.ReaderScreen
 import eu.monniot.feed.ui.theme.FeedTheme
 import org.junit.Assert.assertEquals
@@ -113,6 +132,101 @@ class AdaptiveShellRailTest {
         return probe
     }
 
+    private val manyArticles = (1..30).map { i ->
+        article.copy(id = "a$i", title = "Article $i", url = "https://example.com/a$i")
+    }
+
+    private val manyFeeds = (1..30).map { i ->
+        FeedUiItem(
+            id = i,
+            displayTitle = "Feed $i",
+            rawCustomTitle = null,
+            url = "https://example.com/feed/$i",
+            unreadCount = 0,
+            isPaused = false,
+            errorCount = 0,
+            fetchIntervalMinutes = 60,
+            categoryId = null,
+        )
+    }
+
+    /**
+     * The shell around the REAL scroll areas (Unread / All list, Feeds, Settings), each wrapped
+     * in a [CONTENT_TAG] box so the test can read the viewport the shell gives them (BUG-66).
+     */
+    private fun setShellWithRealScreen(
+        layout: WindowLayout,
+        route: String,
+        articles: List<ArticleItem> = manyArticles,
+        feedCount: Int = 1,
+    ) {
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            FeedTheme {
+                AdaptiveShellContent(
+                    layout = layout,
+                    currentRoute = route,
+                    selectedArticle = null,
+                    onTabSelected = {},
+                    onCloseArticle = {},
+                    topBar = { TabScreenHeader(title = "Header", subtitle = "sub") },
+                    reader = { _, _, _ -> },
+                ) {
+                    Box(Modifier.fillMaxSize().testTag(CONTENT_TAG)) {
+                        when (route) {
+                            TabDestination.Feeds.route -> SubscriptionsScreenContent(
+                                feeds = manyFeeds,
+                                categories = emptyList(),
+                                isLoading = false,
+                                errorMessage = null,
+                                addFeedError = null,
+                                addFeedLoading = false,
+                                onAddFeed = { _, _ -> },
+                                onRename = { _, _ -> },
+                                onSetCategory = { _, _ -> },
+                                onSetFeedInterval = { _, _ -> },
+                                onTogglePaused = { _, _ -> },
+                                onDelete = { _ -> },
+                                onErrorDismiss = {},
+                                onAddFeedErrorDismiss = {},
+                            )
+                            TabDestination.Settings.route -> SettingsScreenContent(
+                                prefs = UserPrefs.Snapshot(
+                                    fontSize = 18,
+                                    density = Density.Regular,
+                                    refreshInterval = RefreshInterval.Hour1,
+                                    keepArticles = KeepArticles.Days90,
+                                ),
+                            )
+                            else -> FeedScreenContent(
+                                articleItems = articles,
+                                feedCount = feedCount,
+                                feedsLoaded = true,
+                                isRefreshing = false,
+                                density = Density.Regular,
+                                initialFilter = ArticleFilter.All,
+                                highlightOpenArticle = layout == WindowLayout.Expanded,
+                                // What FeedScreen passes off Compact; the inset comes on top.
+                                listBottomPadding = if (layout == WindowLayout.Compact) 0.dp else ListBottomPadding,
+                                onArticleClick = { _, _ -> },
+                                onRefresh = {},
+                                onFirstRunPasteUrl = {},
+                                onFirstRunImportOpml = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scrollContentTo(index: Int) {
+        composeTestRule.onAllNodes(hasScrollAction() and hasAnyAncestor(hasTestTag(CONTENT_TAG)))
+            .onFirst()
+            .performScrollToIndex(index)
+        composeTestRule.waitForIdle()
+    }
+
     private fun item(route: String, container: String) =
         hasTestTag(navItemTag(route)) and hasAnyAncestor(hasTestTag(container))
 
@@ -184,6 +298,85 @@ class AdaptiveShellRailTest {
         assertTrue("destinations stack top to bottom", tops.zipWithNext().all { (a, b) -> a.bottom <= b.top + 0.5.dp })
         val groupCentre = (tops.first().top.value + tops.last().bottom.value) / 2f
         assertEquals("destinations centred between the rail paddings", 704f / 2f, groupCentre, 1f)
+    }
+
+    // -----------------------------------------------------------------------
+    // Rail item geometry (story board `FoldRail`: lighter than the tab bar's Material item)
+    // -----------------------------------------------------------------------
+
+    private fun railLabelStyle(label: String): androidx.compose.ui.text.TextStyle {
+        val node = composeTestRule.onNode(hasText(label) and hasAnyAncestor(hasTestTag(NAV_RAIL_TAG)), useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!(results)
+        return results.single().layoutInput.style
+    }
+
+    /**
+     * Each destination is 8 + 26 (pill: 4 + 18dp glyph + 4) + 3 + label + 8 dp tall, i.e. ~57dp
+     * with the 12sp-line label, instead of the ~80dp Material item. Robolectric does not measure
+     * the bundled fonts (a label comes back 35dp tall), so the label's height is read back
+     * and only the fixed 45dp of padding / pill / gap around it is pinned; the label's own
+     * 12sp line height is pinned in [railItems_use18dpGlyphs_and10spLabels_600WhenActive_500Otherwise].
+     */
+    @Test
+    @Config(qualifiers = "w933dp-h704dp-land")
+    fun railItems_areCompact_fullRailWide_withA4dpGap() {
+        setShell(WindowLayout.Expanded)
+
+        val items = tabDestinations.map {
+            composeTestRule.onNode(item(it.route, NAV_RAIL_TAG)).getUnclippedBoundsInRoot()
+        }
+        tabDestinations.zip(items).forEach { (destination, it) ->
+            assertEquals("rail item spans the rail", 76f, (it.right - it.left).value, 0.5f)
+            val label = composeTestRule
+                .onNode(hasText(destination.label) and hasAnyAncestor(hasTestTag(NAV_RAIL_TAG)), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertEquals(
+                "8 + 26 pill + 3 + label + 8",
+                45f + (label.bottom - label.top).value,
+                (it.bottom - it.top).value,
+                0.5f,
+            )
+            val glyph = composeTestRule.onNode(hasTestTag(railIconTag(destination.route)), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertEquals("8dp above the 4dp pill padding", it.top.value + 12f, glyph.top.value, 0.5f)
+            assertEquals("label 4 + 3 below the glyph", glyph.bottom.value + 7f, label.top.value, 0.5f)
+        }
+        items.zipWithNext().forEach { (a, b) -> assertEquals("4dp between items", 4f, (b.top - a.bottom).value, 0.5f) }
+    }
+
+    @Test
+    fun railItems_use18dpGlyphs_and10spLabels_600WhenActive_500Otherwise() {
+        setShell(WindowLayout.Medium, route = TabDestination.Feeds.route)
+
+        tabDestinations.forEach {
+            val icon = composeTestRule.onNode(hasTestTag(railIconTag(it.route)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals("18dp glyph", 18f, (icon.right - icon.left).value, 0.5f)
+            assertEquals("18dp glyph", 18f, (icon.bottom - icon.top).value, 0.5f)
+            val style = railLabelStyle(it.label)
+            assertEquals("10sp label", 10.sp, style.fontSize)
+            assertEquals("12sp line", 12.sp, style.lineHeight)
+            assertEquals(
+                "weight 600 when active, 500 otherwise",
+                if (it == TabDestination.Feeds) FontWeight.SemiBold else FontWeight.Medium,
+                style.fontWeight,
+            )
+        }
+    }
+
+    /** Compact keeps the Material bar item (the maintainer only flagged the rail). */
+    @Test
+    @Config(qualifiers = "w475dp-h751dp-port")
+    fun compactTabBarItems_keepTheirMaterialSize() {
+        setShell(WindowLayout.Compact)
+
+        composeTestRule.onNodeWithTag(railIconTag(TabDestination.Unread.route)).assertDoesNotExist()
+        val item = composeTestRule.onNode(item(TabDestination.Unread.route, TAB_BAR_TAG)).getUnclippedBoundsInRoot()
+        assertTrue(
+            "tab bar item is still the Material item (was ${(item.bottom - item.top).value}dp)",
+            (item.bottom - item.top).value >= 64f,
+        )
     }
 
     // -----------------------------------------------------------------------
@@ -271,15 +464,103 @@ class AdaptiveShellRailTest {
     // Bottom inset: tab bar in Compact, the content area in rail mode (never both)
     // -----------------------------------------------------------------------
 
+    /**
+     * BUG-66: the shell no longer pads the content box with the nav-bar inset, so the scroll
+     * areas' viewport reaches the window bottom (rows scroll behind the gesture bar) ...
+     */
     @Test
     @Config(qualifiers = "w933dp-h704dp-land")
-    fun railMode_contentAreaClearsTheNavigationBarInset() {
-        setShell(WindowLayout.Expanded)
+    fun railMode_listViewportReachesTheWindowBottom_andItsEndClearsTheInsetPlus24() {
+        setShellWithRealScreen(WindowLayout.Expanded, TabDestination.All.route)
         dispatchBottomInset(15)
 
-        assertEquals(704f - 15f, bounds(CONTENT_TAG).bottom.value, 0.5f)
+        assertEquals("viewport reaches the window bottom", 704f, bounds(CONTENT_TAG).bottom.value, 0.5f)
         // The rail pads its bottom too, so its destinations clear the inset as well.
         assertTrue(bounds(NAV_RAIL_TAG).bottom.value >= 704f - 0.5f)
+
+        // ... and only the END of the list is padded: inset (15) + 24 above the window bottom.
+        scrollContentTo(manyArticles.lastIndex)
+        val last = composeTestRule.onNodeWithText("Article 30").getUnclippedBoundsInRoot()
+        assertTrue("last row is on screen", last.bottom.value > 0f)
+        assertTrue(
+            "last row ends >= inset + 24dp above the bottom (was ${last.bottom.value})",
+            last.bottom.value <= 704f - 15f - 24f + 0.5f,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w704dp-h933dp-port")
+    fun mediumRailMode_listEndClearsTheInsetPlus24() {
+        setShellWithRealScreen(WindowLayout.Medium, TabDestination.Unread.route)
+        dispatchBottomInset(15)
+
+        assertEquals(933f, bounds(CONTENT_TAG).bottom.value, 0.5f)
+        scrollContentTo(manyArticles.lastIndex)
+        val last = composeTestRule.onNodeWithText("Article 30").getUnclippedBoundsInRoot()
+        assertTrue(last.bottom.value <= 933f - 15f - 24f + 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w933dp-h704dp-land")
+    fun railMode_feedsColumnReachesTheWindowBottom_andItsEndClearsTheInset() {
+        setShellWithRealScreen(WindowLayout.Expanded, TabDestination.Feeds.route)
+        dispatchBottomInset(15)
+
+        assertEquals("viewport reaches the window bottom", 704f, bounds(CONTENT_TAG).bottom.value, 0.5f)
+        // 30 feeds + the uncategorised header.
+        scrollContentTo(manyFeeds.size)
+        val last = composeTestRule.onNodeWithText("Feed 30").getUnclippedBoundsInRoot()
+        assertTrue("last feed is on screen", last.bottom.value > 0f)
+        assertTrue(
+            "last feed ends >= inset above the bottom (was ${last.bottom.value})",
+            last.bottom.value <= 704f - 15f + 0.5f,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w933dp-h704dp-land")
+    fun railMode_settingsReachesTheWindowBottom_andItsEndClearsTheInsetPlus24() {
+        setShellWithRealScreen(WindowLayout.Expanded, TabDestination.Settings.route)
+        dispatchBottomInset(15)
+
+        assertEquals("viewport reaches the window bottom", 704f, bounds(CONTENT_TAG).bottom.value, 0.5f)
+        composeTestRule.onAllNodes(hasScrollAction() and hasAnyAncestor(hasTestTag(CONTENT_TAG)))
+            .onFirst()
+            .performScrollToNode(hasTestTag("row_logout"))
+        composeTestRule.waitForIdle()
+        val logout = bounds("row_logout")
+        assertTrue(
+            "Logout row ends >= inset + 24dp above the bottom (was ${logout.bottom.value})",
+            logout.bottom.value <= 704f - 15f - 24f + 0.5f,
+        )
+    }
+
+    /** Not scroll areas: the first-run state must clear the gesture bar by itself. */
+    @Test
+    @Config(qualifiers = "w933dp-h704dp-land")
+    fun railMode_bigMidPaneState_staysClearOfTheGestureBar() {
+        setShellWithRealScreen(WindowLayout.Expanded, TabDestination.All.route, articles = emptyList(), feedCount = 0)
+        dispatchBottomInset(15)
+
+        val hint = composeTestRule.onNode(hasText("We don't maintain a starter pack", substring = true))
+            .getUnclippedBoundsInRoot()
+        assertTrue("hint ends above the inset (was ${hint.bottom.value})", hint.bottom.value <= 704f - 15f + 0.5f)
+    }
+
+    /** Compact: the tab bar carries the inset, so the list adds none of its own. */
+    @Test
+    @Config(qualifiers = "w475dp-h751dp-port")
+    fun compact_listEndsAtTheTabBarWithNoExtraPadding() {
+        setShellWithRealScreen(WindowLayout.Compact, TabDestination.All.route)
+        dispatchBottomInset(15)
+
+        scrollContentTo(manyArticles.lastIndex)
+        val bar = bounds(TAB_BAR_TAG)
+        val last = composeTestRule.onNodeWithText("Article 30").getUnclippedBoundsInRoot()
+        assertTrue(
+            "last row sits directly above the tab bar (row ${last.bottom.value}, bar ${bar.top.value})",
+            last.bottom.value <= bar.top.value + 0.5f && last.bottom.value >= bar.top.value - 12f,
+        )
     }
 
     @Test

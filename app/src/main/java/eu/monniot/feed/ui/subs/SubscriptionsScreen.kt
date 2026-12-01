@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +36,7 @@ import eu.monniot.feed.shared.api.Category
 import eu.monniot.feed.shared.deriveFeedErrorDetail
 import eu.monniot.feed.shared.deriveFeedErrorSummary
 import eu.monniot.feed.ui.shell.LocalShellSnackbarHostState
+import eu.monniot.feed.ui.shell.railBottomInset
 import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
 import eu.monniot.feed.ui.theme.SourceSerif4
@@ -311,6 +313,8 @@ fun SubscriptionsScreenContent(
             // ---- Feed list (grouped by category) ----
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                // Rail mode: rows scroll behind the gesture bar, the end clears it (BUG-66).
+                contentPadding = PaddingValues(bottom = railBottomInset()),
             ) {
                 if (!isLoading && grouped.isEmpty()) {
                     item {

@@ -141,7 +141,16 @@ class ReaderScreenVariantTest {
         setReader(ReaderVariant.SideBySide, onToggleList = { toggles++ })
 
         composeTestRule.onNodeWithContentDescription("Hide list").assertIsDisplayed()
-        composeTestRule.onNodeWithText("⇤").assertIsDisplayed()
+        // A left chevron icon (not the old "⇤" text glyph), sized like the neighbouring glyphs.
+        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_HIDE_ICON_TAG, useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_SHOW_ICON_TAG, useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onAllNodesWithText("⇤").assertCountEquals(0)
+        val icon = composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_HIDE_ICON_TAG, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertEquals(20f, (icon.right - icon.left).value, 0.5f)
+        assertEquals(20f, (icon.bottom - icon.top).value, 0.5f)
+        val button = composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_TAG).getUnclippedBoundsInRoot()
+        assertEquals("same 32dp chrome as the text buttons", 32f, (button.bottom - button.top).value, 0.5f)
         composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_TAG).performClick()
 
         assertEquals(1, toggles)
@@ -152,8 +161,9 @@ class ReaderScreenVariantTest {
         setReader(ReaderVariant.SideBySide, onToggleList = {}, listHidden = true)
 
         composeTestRule.onNodeWithContentDescription("Show list").assertIsDisplayed()
-        composeTestRule.onNodeWithText("⇥").assertIsDisplayed()
-        composeTestRule.onAllNodesWithText("⇤").assertCountEquals(0)
+        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_SHOW_ICON_TAG, useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_HIDE_ICON_TAG, useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onAllNodesWithText("⇥").assertCountEquals(0)
     }
 
     @Test
