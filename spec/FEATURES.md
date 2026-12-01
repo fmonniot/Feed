@@ -21,7 +21,7 @@ Feed is a **self-hosted RSS reader**.
 | Platform | Status | Notes |
 |---|---|---|
 | Web (Kotlin/JS SPA in [web/](../web/)) | Supported | Served by the Rust server on the same origin in production |
-| Android (Jetpack Compose in [app/](../app/)) | Supported | Talks to a configurable server URL |
+| Android (Jetpack Compose in [app/](../app/)) | Supported | Talks to a configurable server URL. Designed for the **Samsung Galaxy Z Fold 8** — cover screen (phone layout) and inner screen (adaptive layout); see [VISUAL_SPEC.md](VISUAL_SPEC.md) §Mobile layout |
 | iOS | Out of scope | Mentioned in the design as an aspirational third client; no iOS module exists |
 
 There is **no multi-user mode**. There is no public-facing UI. The server enforces a single account, configured at first run.
@@ -57,7 +57,7 @@ Top-to-bottom, four items with right-aligned counts where applicable:
 
 Below the primary nav, the folder list (server categories) lets the user filter the article list to a single subscription, as today.
 
-### Android — bottom tab bar
+### Android — bottom tab bar (cover) / navigation rail (inner)
 
 Four tabs, left-to-right:
 
@@ -67,6 +67,8 @@ Four tabs, left-to-right:
 4. **Settings**.
 
 The bottom bar uses the design's pill / `accent` styling on the active tab. The Reader screen pushes on top of the tab shell and hides the bar.
+
+The layout is chosen by **window width**. Below 600dp (the Z Fold 8 cover screen) the bottom tab bar above is used. From 600dp up (the Fold 8 inner screen) the same four destinations appear as a left **navigation rail** instead, and the Unread / All screens become a **list-detail** layout (article list + reader side by side) from 840dp (inner screen in landscape); in the 600–839dp range (inner portrait) the reader replaces the list inside the same pane, with the rail still visible. Feeds and Settings are a single centred column in all layouts. Half-folded (flex) posture and split-screen are not designed.
 
 ---
 
@@ -275,7 +277,10 @@ These cover the primary-nav surfaces on each platform. Per-feed filtering is in 
 | ID | Platforms | Setup | Steps | Expected |
 |---|---|---|---|---|
 | NAV-1 | web | Logged in | Click each sidebar primary-nav item in turn: Unread, All articles, Subscriptions, Settings | Each click navigates to the corresponding screen; the active item shows the `accentSoft` background + `accent` text. Unread is the post-login default. |
-| NAV-2 | android | Logged in | Tap each of the four bottom-nav tabs in turn: Unread, All, Feeds, Settings | Each tab swap is < 200ms; active tab glyph + label in `accent`. Unread is the post-login default. |
+| NAV-2 | android | Logged in; window width < 600dp (Fold 8 cover screen) | Tap each of the four bottom-nav tabs in turn: Unread, All, Feeds, Settings | Each tab swap is < 200ms; active tab glyph + label in `accent`. Unread is the post-login default. |
+| NAV-3 | android | Logged in; window width ≥ 840dp (Fold 8 inner screen, landscape); Unread has articles | Open Unread; tap an article row; then tap each rail destination in turn | A 76dp navigation rail replaces the tab bar (same four destinations, same active styling). Before a tap the reader pane shows "Select an article to begin reading." (READ-6). Tapping a row opens it in the reader pane beside the list; the list stays on screen with that row highlighted and the rail never hides. Feeds and Settings render as one centred column (≤ 640dp). |
+| NAV-4 | android | Logged in; window width 600–839dp (Fold 8 inner screen, portrait); Unread has articles | Tap an article row; tap `‹ {feed}`; tap a rail destination while a reader is open | The reader replaces the list inside the pane with the rail still visible; `‹` returns to the list at its previous scroll position (READ-1c); a rail tap closes the reader and switches destination. |
+| NAV-5 | android | Fold 8; reader open on article X (cover), or X selected (inner landscape), with a non-default font size | Unfold, fold, or rotate the inner screen | Active tab, article X, list scroll position, reader scroll position and font size survive with no reload or sign-in. Cover → inner landscape: list + reader, X selected. Cover → inner portrait: reader X inside the pane. Inner landscape with X selected → cover: list with reader X pushed on top (back returns to the list); with nothing selected → list. |
 
 ### Error / edge
 

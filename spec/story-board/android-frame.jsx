@@ -1,7 +1,7 @@
 
-// Android.jsx — Simplified Android (Material 3) device frame
-// Status bar + top app bar + content + gesture nav + keyboard.
-// Based on Figma M3 spec. No dependencies, no image assets.
+// Android.jsx — Galaxy Z Fold 8 device frame (cover + inner screens).
+// Edge-to-edge: status bar + gesture/taskbar inset are overlays on the content.
+// Measured geometry: spec/plans/fold8-display-reference.md. No dependencies, no image assets.
 
 const MD_C = {
   surface: '#f4fbf8',
@@ -17,26 +17,62 @@ const MD_C = {
 };
 
 // ─────────────────────────────────────────────────────────────
-// Status bar (time left, wifi/cell/battery right)
+// Galaxy Z Fold 8 geometry — measured values, see
+// spec/plans/fold8-display-reference.md. 1dp = 2.625px on both panels.
+//
+//   cover  475 × 751 dp  portrait   (Width Compact)   status 42 · bottom 15 · punch-hole
+//   inner  933 × 704 dp  landscape  (Width Expanded)  status 40 · bottom 15 · no cutout
+//   inner  704 × 933 dp  portrait   (Width Medium)    status 40 · bottom 15 · no cutout
+//
+// The app is edge-to-edge on both panels: the page content fills the whole
+// screen and the system bars are drawn OVER it, so prototypes receive the
+// insets (`topInset`, `bottomInset`) and pad themselves.
 // ─────────────────────────────────────────────────────────────
-function AndroidStatusBar({ dark = false }) {
+const FOLD = {
+  cover: { w: 475, h: 751, top: 42, bottom: 15, radius: 10 },
+  innerLandscape: { w: 933, h: 704, top: 40, bottom: 15, radius: 7 },
+  innerPortrait: { w: 704, h: 933, top: 40, bottom: 15, radius: 7 },
+};
+const FOLD_TOP_COVER = FOLD.cover.top;       // status-bar inset, cover
+const FOLD_TOP_INNER = FOLD.innerLandscape.top; // status-bar inset, inner
+const FOLD_BOTTOM = 15;                      // gesture / taskbar inset, both panels
+
+function foldGeometry(screen = 'cover', orientation = 'landscape') {
+  if (screen === 'inner') return orientation === 'portrait' ? FOLD.innerPortrait : FOLD.innerLandscape;
+  return FOLD.cover;
+}
+
+// Insets + window size class, provided by <AndroidDevice> to its content.
+const FoldContext = React.createContext({
+  screen: 'cover', orientation: 'portrait', top: FOLD.cover.top, bottom: FOLD_BOTTOM,
+  width: FOLD.cover.w, height: FOLD.cover.h,
+});
+const useFold = () => React.useContext(FoldContext);
+
+// ─────────────────────────────────────────────────────────────
+// Status bar (time left, wifi/cell/battery right) — transparent overlay
+// ─────────────────────────────────────────────────────────────
+function AndroidStatusBar({ dark = false, height = 42, punchHole = false }) {
   const c = dark ? '#fff' : MD_C.onSurface;
   return (
     <div style={{
-      height: 40, display: 'flex', alignItems: 'center',
-      justifyContent: 'space-between', padding: '0 16px',
-      position: 'relative',
+      position: 'absolute', top: 0, left: 0, right: 0, height, zIndex: 100,
+      pointerEvents: 'none',
+      display: 'flex', alignItems: 'center',
+      justifyContent: 'space-between', padding: '0 22px', boxSizing: 'border-box',
       fontFamily: 'Roboto, system-ui, sans-serif',
     }}>
       {/* time left */}
       <div style={{ width: 128, display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 14, fontWeight: 400, letterSpacing: 0.25, lineHeight: '20px', color: c }}>9:30</span>
       </div>
-      {/* camera punch-hole (center) */}
-      <div style={{
-        position: 'absolute', left: '50%', top: 8, transform: 'translateX(-50%)',
-        width: 24, height: 24, borderRadius: 100, background: '#2e2e2e',
-      }} />
+      {/* camera punch-hole (cover only; the inner screen has no cutout) */}
+      {punchHole ? (
+        <div style={{
+          position: 'absolute', left: '50%', top: 9, transform: 'translateX(-50%)',
+          width: 24, height: 24, borderRadius: 100, background: '#1c1c1c',
+        }} />
+      ) : null}
       {/* status icons right */}
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <div style={{ display: 'flex', paddingRight: 2 }}>
@@ -120,12 +156,16 @@ function AndroidListItem({ headline, supporting, leading }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Gesture nav bar (pill)
+// Gesture nav pill — transparent overlay inside the 15dp bottom inset.
+// Cover: classic gesture bar. Inner: the Samsung taskbar owns this inset
+// (the classic bar reports invisible); drawn as the same quiet pill.
 // ─────────────────────────────────────────────────────────────
-function AndroidNavBar({ dark = false }) {
+function AndroidNavBar({ dark = false, height = FOLD_BOTTOM }) {
   return (
     <div style={{
-      height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      position: 'absolute', left: 0, right: 0, bottom: 0, height, zIndex: 100,
+      pointerEvents: 'none',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
     }}>
       <div style={{
         width: 108, height: 4, borderRadius: 2,
@@ -136,28 +176,41 @@ function AndroidNavBar({ dark = false }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Device frame — wraps everything
+// Device frame — Galaxy Z Fold 8.
+//   screen="cover"                         475×751 dp
+//   screen="inner" orientation="landscape" 933×704 dp  (default for inner)
+//   screen="inner" orientation="portrait"  704×933 dp
+// The artboard around it must be exactly the screen's dp size; the bezel is
+// drawn outside the box so the content area equals the measured screen.
+// `width`/`height`/`title`/`large` are legacy props and are ignored.
 // ─────────────────────────────────────────────────────────────
 function AndroidDevice({
-  children, width = 412, height = 892, dark = false,
-  title, large = false, keyboard = false,
+  children, screen = 'cover', orientation = 'landscape', dark = false, keyboard = false,
 }) {
+  const g = foldGeometry(screen, orientation);
+  const ori = screen === 'inner' ? orientation : 'portrait';
   return (
-    <div style={{
-      width, height, borderRadius: 18, overflow: 'hidden',
-      background: dark ? '#1d1b20' : MD_C.surface,
-      border: `8px solid ${MD_C.frameBorder}`,
-      boxShadow: '0 30px 80px rgba(0,0,0,0.25)',
-      display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
+    <FoldContext.Provider value={{
+      screen, orientation: ori, top: g.top, bottom: g.bottom, width: g.w, height: g.h,
     }}>
-      <AndroidStatusBar dark={dark} />
-      {title !== undefined && <AndroidAppBar title={title} large={large} />}
-      <div style={{ flex: 1, overflow: 'auto' }}>
-        {children}
+      <div style={{
+        position: 'relative', width: g.w, height: g.h, borderRadius: g.radius, overflow: 'hidden',
+        background: dark ? '#1d1b20' : '#f3f5f7',
+        boxShadow: `0 0 0 1px ${MD_C.frameBorder}, 0 30px 80px rgba(0,0,0,0.25)`,
+        boxSizing: 'border-box',
+      }}>
+        <div style={{ position: 'absolute', inset: 0, overflow: 'auto' }}>
+          {children}
+        </div>
+        {keyboard ? (
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 90 }}>
+            <AndroidKeyboard />
+          </div>
+        ) : null}
+        <AndroidStatusBar dark={dark} height={g.top} punchHole={screen === 'cover'} />
+        <AndroidNavBar dark={dark} height={g.bottom} />
       </div>
-      {keyboard && <AndroidKeyboard />}
-      <AndroidNavBar dark={dark} />
-    </div>
+    </FoldContext.Provider>
   );
 }
 
@@ -210,5 +263,6 @@ function AndroidKeyboard() {
 }
 
 Object.assign(window, {
+  FOLD, FOLD_TOP_COVER, FOLD_TOP_INNER, FOLD_BOTTOM, FoldContext, useFold, foldGeometry,
   AndroidDevice, AndroidStatusBar, AndroidAppBar, AndroidListItem, AndroidNavBar, AndroidKeyboard,
 });

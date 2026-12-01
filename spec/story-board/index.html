@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Feed — RSS reader (Paper)</title>
+<title>Feed — RSS reader (Paper) · Z Fold 8</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,6 +31,7 @@
 <script type="text/babel" src="prototypes/edge-cases-mobile.jsx"></script>
 <script type="text/babel" src="prototypes/subscriptions-errors.jsx"></script>
 <script type="text/babel" src="prototypes/subscriptions.jsx"></script>
+<script type="text/babel" src="prototypes/fold-inner.jsx"></script>
 
 <script type="text/babel" src="design-canvas.jsx"></script>
 <script type="text/babel" src="browser-window.jsx"></script>
@@ -70,8 +71,9 @@ function DesktopFrame({ url, children }) {
   );
 }
 
-// Two artboards (desktop · Android) per palette.
-// iOS is out of scope per FEATURES.md; we ship web + android only.
+// Four artboards per palette: desktop, Z Fold 8 cover, then the inner screen in
+// landscape (Expanded) and portrait (Medium). iOS is out of scope per FEATURES.md;
+// we ship web + android only.
 function paletteRow(themeKey, t, setTweak, mobileFontSize) {
   return [
     <DCArtboard key={`${themeKey}-d`} id={`${themeKey}-desktop`} label="Desktop" width={1180} height={760}>
@@ -79,9 +81,19 @@ function paletteRow(themeKey, t, setTweak, mobileFontSize) {
         <EditorialPrototype theme={themeKey} tweak={t} setTweak={setTweak} />
       </DesktopFrame>
     </DCArtboard>,
-    <DCArtboard key={`${themeKey}-a`} id={`${themeKey}-android`} label="Android" width={412} height={892}>
-      <AndroidDevice width={412} height={892}>
+    <DCArtboard key={`${themeKey}-a`} id={`${themeKey}-android`} label="Fold 8 · Cover (475×751)" width={475} height={751}>
+      <AndroidDevice screen="cover">
         <EditorialMobilePrototype theme={themeKey} tweak={t} setTweak={setTweak} fontSize={mobileFontSize} />
+      </AndroidDevice>
+    </DCArtboard>,
+    <DCArtboard key={`${themeKey}-il`} id={`${themeKey}-inner-landscape`} label="Fold 8 · Inner landscape · Expanded (933×704)" width={933} height={704}>
+      <AndroidDevice screen="inner" orientation="landscape">
+        <FoldInnerPrototype theme={themeKey} tweak={t} setTweak={setTweak} fontSize={mobileFontSize} initialOpenId="a01" />
+      </AndroidDevice>
+    </DCArtboard>,
+    <DCArtboard key={`${themeKey}-ip`} id={`${themeKey}-inner-portrait`} label="Fold 8 · Inner portrait · Medium (704×933)" width={704} height={933}>
+      <AndroidDevice screen="inner" orientation="portrait">
+        <FoldInnerPrototype theme={themeKey} tweak={t} setTweak={setTweak} fontSize={mobileFontSize} />
       </AndroidDevice>
     </DCArtboard>,
   ];
@@ -140,7 +152,7 @@ function App() {
           return (
             <DCSection key={key} id={key}
               title="Live prototype"
-              subtitle="Happy-path only. Working web + Android clients sharing one state — click in to feel how the app is supposed to work. Open articles, mark them read, rename a feed, switch density. The floating Tweaks panel changes preferences and they apply live across both clients. Failure, empty, and loading paths are in the dedicated Edge cases sections below."
+              subtitle="Happy-path only. Working web client plus the Galaxy Z Fold 8 — cover, inner landscape and inner portrait — sharing one state. Click in to feel how the app is supposed to work. Open articles, mark them read, rename a feed, switch density. The floating Tweaks panel changes preferences and they apply live across both clients. Failure, empty, and loading paths are in the dedicated Edge cases sections below."
               rows={2}>
               {paletteRow(key, t, setTweak, mobileFontSize)}
             </DCSection>
@@ -148,8 +160,8 @@ function App() {
         })}
 
         <DCSection id="login" title="Login"
-          subtitle="Sign-in screens. Row 1 = web, row 2 = Android. Each row carries the happy-path screen plus the invalid-credentials variant side by side, so the error state is visible at a glance."
-          rows={2}>
+          subtitle="Sign-in screens. Row 1 = web, row 2 = Fold 8 cover, row 3 = Fold 8 inner (440dp column, centred — not stretched to the panel). Each row carries the happy-path screen plus the invalid-credentials variant side by side."
+          rows={3}>
           <DCArtboard id="login-desktop" label="Sign in" width={1180} height={760}>
             <DesktopFrame url="feed.app/sign-in">
               <LoginDesktop theme="paper" authError={false} />
@@ -160,15 +172,72 @@ function App() {
               <LoginDesktop theme="paper" authError={true} />
             </DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="login-android" label="Sign in · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}>
-              <LoginMobile theme="paper" topInset={14} authError={false} />
+          <DCArtboard id="login-android" label="Sign in · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}>
+              <LoginMobile theme="paper" topInset={FOLD_TOP_COVER} authError={false} />
             </AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="login-android-error" label="Sign in · invalid credentials · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}>
-              <LoginMobile theme="paper" topInset={14} authError={true} />
+          <DCArtboard id="login-android-error" label="Sign in · invalid credentials · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}>
+              <LoginMobile theme="paper" topInset={FOLD_TOP_COVER} authError={true} />
             </AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="login-inner" label="Sign in · Inner landscape" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldLogin authError={false} /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="login-inner-error" label="Sign in · invalid credentials · Inner landscape" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldLogin authError={true} /></AndroidDevice>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="fold-expanded" rows={2}
+          title="Fold 8 · Inner screen · Expanded (landscape, 933×704)"
+          subtitle="Width ≥ 840dp: the bottom tab bar becomes a 76dp navigation rail and the Unread / All screens split into a 360dp article list + a reader pane (list-detail). Feeds and Settings stay one centred column (≤ 640dp); sheets, snackbars and big states are width-capped. Row 1 = the four destinations. Row 2 = sheet, snackbar and big-state treatments.">
+          <DCArtboard id="fold-inner-unread" label="Unread · list + reader" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerUnread /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-empty-reader" label="Unread · nothing selected" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerNoSelection /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-feeds" label="Feeds" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerFeeds /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-settings" label="Settings" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerSettings /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-sheet" label="Feeds · bottom sheet (560dp cap)" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerMoveSheet /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-offline" label="Offline · snackbar" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerOffline /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-server" label="Server unreachable · big state" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerServerDown /></AndroidDevice>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="fold-medium"
+          title="Fold 8 · Inner screen · Medium (portrait, 704×933)"
+          subtitle="Width 600–839dp: same rail, one pane. The reader pushes inside the pane (rail stays, ‹ feed returns to the list) with its text column capped at 600dp.">
+          <DCArtboard id="fold-portrait-list" label="Unread" width={704} height={933}>
+            <AndroidDevice screen="inner" orientation="portrait"><FoldInnerNoSelection /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-portrait-reader" label="Reader" width={704} height={933}>
+            <AndroidDevice screen="inner" orientation="portrait"><FoldInnerUnread /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-portrait-feeds" label="Feeds" width={704} height={933}>
+            <AndroidDevice screen="inner" orientation="portrait"><FoldInnerFeeds /></AndroidDevice>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="fold-rules"
+          title="Fold 8 · Layout rules"
+          subtitle="Which layout runs where, and what survives a fold.">
+          <DCArtboard id="fold-size-classes" label="Window size classes" width={700} height={590}>
+            <FoldSizeClassKey />
+          </DCArtboard>
+          <DCArtboard id="fold-continuity" label="Fold / unfold continuity" width={620} height={520}>
+            <FoldContinuityKey />
           </DCArtboard>
         </DCSection>
 
@@ -184,20 +253,20 @@ function App() {
           <DCArtboard id="state-syncing" label="Syncing" width={1180} height={760}>
             <DesktopFrame url="feed.app/inbox"><EdThemeContext.Provider value={ED_PALETTES.paper}><StateSyncing /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="state-empty-m" label="Empty list · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><StateEmptyM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="state-empty-m" label="Empty list · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><StateEmptyM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="state-sync-failed-m" label="Sync failed · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><StateSyncFailedM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="state-sync-failed-m" label="Sync failed · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><StateSyncFailedM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="state-syncing-m" label="Syncing · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><StateSyncingM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="state-syncing-m" label="Syncing · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><StateSyncingM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
         </DCSection>
 
         <DCSection id="edge-connectivity" rows={2}
           title="Edge cases · Connectivity & sync"
-          subtitle="App-wide failures. Row 1 = web (banner / big mid-pane). Row 2 = Android (snackbar / big screen state).">
+          subtitle="App-wide failures. Row 1 = web (banner / big mid-pane). Row 2 = Fold 8 cover (snackbar / big screen state).">
           <DCArtboard id="edge-offline" label="Offline · cache only" width={1180} height={760}>
             <DesktopFrame url="feed.app/inbox"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeOffline /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
@@ -207,20 +276,20 @@ function App() {
           <DCArtboard id="edge-rate" label="Rate-limited" width={1180} height={760}>
             <DesktopFrame url="feed.app/inbox"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeRateLimited /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="edge-offline-m" label="Offline · cache only · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeOfflineM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-offline-m" label="Offline · cache only · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeOfflineM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-server-m" label="Server unreachable · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeServerDownM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-server-m" label="Server unreachable · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeServerDownM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-rate-m" label="Rate-limited · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeRateLimitedM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-rate-m" label="Rate-limited · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeRateLimitedM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
         </DCSection>
 
         <DCSection id="subs-errors" rows={2}
           title="Subscriptions · Feed errors"
-          subtitle="A non-interactive summary banner sits above the search bar, showing the count of failing feeds and time since last check. Broken feeds stay in their folders with an error badge; tapping the row expands an inline accordion with the full diagnostic, retry controls, and remediation actions. Row 1 = web. Row 2 = Android.">
+          subtitle="A non-interactive summary banner sits above the search bar, showing the count of failing feeds and time since last check. Broken feeds stay in their folders with an error badge; tapping the row expands an inline accordion with the full diagnostic, retry controls, and remediation actions. Row 1 = web. Row 2 = Fold 8 cover.">
           <DCArtboard id="sc-web-default" label="Web · default" width={1180} height={760}>
             <DesktopFrame url="feed.app/subscriptions">
               <EdThemeContext.Provider value={ED_PALETTES.paper}>
@@ -235,17 +304,17 @@ function App() {
               </EdThemeContext.Provider>
             </DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="sc-android-default" label="Android · default" width={412} height={892}>
+          <DCArtboard id="sc-android-default" label="Cover · default" width={475} height={751}>
             <SubsMixedMobileDefault />
           </DCArtboard>
-          <DCArtboard id="sc-android-expanded" label="Android · Cold Take expanded" width={412} height={892}>
+          <DCArtboard id="sc-android-expanded" label="Cover · Cold Take expanded" width={475} height={751}>
             <SubsMixedMobileExpanded />
           </DCArtboard>
         </DCSection>
 
         <DCSection id="edge-feed" rows={2}
           title="Edge cases · Feed & article errors"
-          subtitle="Per-feed and per-article failures. Row 1 = web (sidebar ‘!’ badge + targeted pane). Row 2 = Android (Feeds-tab badge + snackbar / reader note). Clicking ‘View raw response ↗’ on the parse-error banner / ‘Details’ on the snackbar lands on the inspector view next to it.">
+          subtitle="Per-feed and per-article failures. Row 1 = web (sidebar ‘!’ badge + targeted pane). Row 2 = Fold 8 cover (Feeds-tab badge + snackbar / reader note). Clicking ‘View raw response ↗’ on the parse-error banner / ‘Details’ on the snackbar lands on the inspector view next to it.">
           <DCArtboard id="edge-feed-gone" label="Feed gone (410)" width={1180} height={760}>
             <DesktopFrame url="feed.app/feed/coldtake"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFeedGone /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
@@ -258,23 +327,23 @@ function App() {
           <DCArtboard id="edge-link-rot" label="Article link-rot" width={1180} height={760}>
             <DesktopFrame url="feed.app/feed/atlas"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeArticleLinkRot /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="edge-feed-gone-m" label="Feed gone (410) · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFeedGoneM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-feed-gone-m" label="Feed gone (410) · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFeedGoneM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-feed-parse-m" label="Feed parse error · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFeedParseErrorM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-feed-parse-m" label="Feed parse error · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFeedParseErrorM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-raw-response-m" label="Parse error · raw response · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeRawResponseM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-raw-response-m" label="Parse error · raw response · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeRawResponseM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-link-rot-m" label="Article link-rot · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeArticleLinkRotM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-link-rot-m" label="Article link-rot · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeArticleLinkRotM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
         </DCSection>
 
         <DCSection id="edge-empty" rows={2}
           title="Edge cases · Empty & boundary"
-          subtitle="States where the absence of content is the content. Row 1 = web (big mid-pane). Row 2 = Android (big screen state, list italic for no-results).">
+          subtitle="States where the absence of content is the content. Row 1 = web (big mid-pane). Row 2 = Fold 8 cover (big screen state, list italic for no-results).">
           <DCArtboard id="edge-first-run" label="First run · no feeds" width={1180} height={760}>
             <DesktopFrame url="feed.app/inbox"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFirstRun /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
@@ -284,20 +353,20 @@ function App() {
           <DCArtboard id="edge-no-search" label="No search results" width={1180} height={760}>
             <DesktopFrame url="feed.app/subscriptions"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeNoSearch /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="edge-first-run-m" label="First run · no feeds · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFirstRunM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-first-run-m" label="First run · no feeds · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeFirstRunM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-inbox-zero-m" label="Inbox zero · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeInboxZeroM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-inbox-zero-m" label="Inbox zero · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeInboxZeroM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-no-search-m" label="No search results · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeNoSearchM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-no-search-m" label="No search results · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeNoSearchM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
         </DCSection>
 
         <DCSection id="edge-forms" rows={2}
           title="Edge cases · Forms & session"
-          subtitle="Input-level failures stay inline; session interrupts go modal. Row 1 = web. Row 2 = Android (mobile Add-feed is a separate action from the Feeds search filter, #116/#117; the frames use the filter box as a simplified stand-in for the copy).">
+          subtitle="Input-level failures stay inline; session interrupts go modal. Row 1 = web. Row 2 = Fold 8 cover (mobile Add-feed is a separate action from the Feeds search filter, #116/#117; the frames use the filter box as a simplified stand-in for the copy).">
           <DCArtboard id="edge-add-invalid" label="Add feed · not a feed" width={1180} height={760}>
             <DesktopFrame url="feed.app/subscriptions"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeAddInvalid /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
@@ -307,14 +376,14 @@ function App() {
           <DCArtboard id="edge-session" label="Session expired" width={1180} height={760}>
             <DesktopFrame url="feed.app/inbox"><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeSessionExpired /></EdThemeContext.Provider></DesktopFrame>
           </DCArtboard>
-          <DCArtboard id="edge-add-invalid-m" label="Add feed · not a feed · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeAddInvalidM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-add-invalid-m" label="Add feed · not a feed · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeAddInvalidM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-add-duplicate-m" label="Add feed · duplicate · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeAddDuplicateM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-add-duplicate-m" label="Add feed · duplicate · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeAddDuplicateM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
-          <DCArtboard id="edge-session-m" label="Session expired · Android" width={412} height={892}>
-            <AndroidDevice width={412} height={892}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeSessionExpiredM /></EdThemeContext.Provider></AndroidDevice>
+          <DCArtboard id="edge-session-m" label="Session expired · Cover" width={475} height={751}>
+            <AndroidDevice width={475} height={751}><EdThemeContext.Provider value={ED_PALETTES.paper}><EdgeSessionExpiredM /></EdThemeContext.Provider></AndroidDevice>
           </DCArtboard>
         </DCSection>
 
@@ -405,6 +474,12 @@ function App() {
                 fontFamily: '"IBM Plex Sans", sans-serif', textWrap: 'pretty' }}>
                 <strong>iOS is dropped.</strong> Per FEATURES.md, only web + Android are in scope.
                 Starring, the per-feed tag column, and the mobile filter chips are also gone.
+              </p>
+              <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: 0, color: '#3a4150',
+                fontFamily: '"IBM Plex Sans", sans-serif', textWrap: 'pretty' }}>
+                <strong>Android = Galaxy Z Fold 8.</strong> Every Android artboard is drawn at the
+                measured panel size: cover 475×751dp, inner 933×704dp (landscape) / 704×933dp (portrait),
+                edge-to-edge with the real status-bar and gesture insets. See the Fold 8 sections.
               </p>
               <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: 0, color: '#3a4150',
                 fontFamily: '"IBM Plex Sans", sans-serif', textWrap: 'pretty' }}>

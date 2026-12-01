@@ -453,7 +453,7 @@ function SubsMobileErr({ feeds, categories, expandedId, setExpandedId }) {
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: ED_C.bg }}
       onClick={() => { setFeedMenu(null); setScreenMenu(false); }}>
-      <SubMHeader ED_C={ED_C} topInset={14} title="Feeds"
+      <SubMHeader ED_C={ED_C} topInset={FOLD_TOP_COVER} title="Feeds"
         subtitle={`${feeds.length} subscriptions · ${categories.length} categories`}
         right={appBarActions} />
 
@@ -571,7 +571,7 @@ function SubsMixedMobileDefault() {
   const [categories] = React.useState(() => makeInitialCategories(FEEDS));
   const [expandedId, setExpandedId] = React.useState(null);
   return (
-    <AndroidDevice width={412} height={892}>
+    <AndroidDevice width={475} height={751}>
       <EdThemeContext.Provider value={ED_PALETTES.paper}>
         <div style={{ width: '100%', height: '100%', background: ED_PALETTES.paper.bg, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <SubsMobileErr feeds={feeds} categories={categories} expandedId={expandedId} setExpandedId={setExpandedId} />
@@ -587,7 +587,7 @@ function SubsMixedMobileExpanded() {
   const [categories] = React.useState(() => makeInitialCategories(FEEDS));
   const [expandedId, setExpandedId] = React.useState('coldtake');
   return (
-    <AndroidDevice width={412} height={892}>
+    <AndroidDevice width={475} height={751}>
       <EdThemeContext.Provider value={ED_PALETTES.paper}>
         <div style={{ width: '100%', height: '100%', background: ED_PALETTES.paper.bg, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <SubsMobileErr feeds={feeds} categories={categories} expandedId={expandedId} setExpandedId={setExpandedId} />

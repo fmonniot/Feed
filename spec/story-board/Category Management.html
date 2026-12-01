@@ -101,16 +101,16 @@ function App() {
       <DCSection id="mobile-move" rows={1}
         title="Moving a feed on Android — the flow"
         subtitle="Decided: the feed's existing ⋯ overflow menu is the trigger, and a bottom sheet does the actual choosing. No drag (too slow at scale), no long-press. Step 1 · tap ⋯ → “Move to category…” sits in the menu alongside Refresh, Rename, Fetch interval, Pause, Unsubscribe. Step 2 · the sheet opens to pick a home or make a new one.">
-        <DCArtboard id="m-menu" label="Step 1 · ⋯ menu → Move to category…" width={412} height={892}><CMMMoveMenu /></DCArtboard>
-        <DCArtboard id="m-sheet" label="Step 2 · Move sheet" width={412} height={892}><CMMMoveSheet /></DCArtboard>
+        <DCArtboard id="m-menu" label="Step 1 · ⋯ menu → Move to category…" width={475} height={751}><CMMMoveMenu /></DCArtboard>
+        <DCArtboard id="m-sheet" label="Step 2 · Move sheet" width={475} height={751}><CMMMoveSheet /></DCArtboard>
       </DCSection>
 
       <DCSection id="mobile-crud" rows={1}
         title="Android — category CRUD"
         subtitle="Organizing mode on the Feeds tab (rename / delete a category from its ⋯), the New-category sheet, and the delete-with-reassign sheet. No feed reordering for now.">
-        <DCArtboard id="m-edit" label="Organizing mode" width={412} height={892}><CMMEditMode /></DCArtboard>
-        <DCArtboard id="m-new" label="New category" width={412} height={892}><CMMNewCategory /></DCArtboard>
-        <DCArtboard id="m-delete" label="Delete → reassign" width={412} height={892}><CMMDeleteReassign /></DCArtboard>
+        <DCArtboard id="m-edit" label="Organizing mode" width={475} height={751}><CMMEditMode /></DCArtboard>
+        <DCArtboard id="m-new" label="New category" width={475} height={751}><CMMNewCategory /></DCArtboard>
+        <DCArtboard id="m-delete" label="Delete → reassign" width={475} height={751}><CMMDeleteReassign /></DCArtboard>
       </DCSection>
 
       <DCSection id="notes" title="Notes" subtitle="Model + scope">

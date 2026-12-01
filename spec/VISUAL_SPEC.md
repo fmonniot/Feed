@@ -2,6 +2,8 @@
 
 This document is the **visual reference** for Feed, a self-hosted RSS reader with a web client and an Android client. It describes how the design looks and why it looks that way, independently of any codebase.
 
+**The Android client is designed for one device: the Samsung Galaxy Z Fold 8**, on both its cover screen (475×751 dp, phone layout) and its inner screen (933×704 dp landscape / 704×933 dp portrait, adaptive layout). Measured geometry lives in [plans/fold8-display-reference.md](plans/fold8-display-reference.md); §Layout · Mobile layout (Android · Galaxy Z Fold 8) turns it into rules. Other Android devices should land on the same three layouts by window width, but are not drawn.
+
 The story board at [story-board/index.html](story-board/index.html) is the **canonical visual source of truth**. Read this doc, but keep the story board open: serve `index.html` and click into the **Paper** desktop artboard and the **Paper** Android artboard. Where this spec gives a pixel value, that value is what produces the look in the story board; where it gives reasoning, that reasoning is meant to help you extrapolate into screens or states this doc doesn't cover.
 
 The behavioural contract lives in [FEATURES.md](FEATURES.md) (sibling to this file). When this spec and FEATURES.md disagree — for example, if this spec describes a UI element for a feature FEATURES.md has dropped — **FEATURES.md wins**. This visual spec describes only what the story board actually renders today, against the current FEATURES.md.
@@ -151,6 +153,12 @@ There is **no strict modular scale.** Values are picked from `{2, 4, 6, 8, 10, 1
 | Subscriptions feed pane (desktop) | fills remaining width (no cap) |
 | Settings page content (desktop) | 640px |
 | Login form (desktop) | 420px |
+| Android navigation rail (Medium / Expanded) | **76dp** fixed |
+| Android article list pane (Expanded) | **360dp** fixed |
+| Android reader text column (inner pane) | **600dp**, centred in the pane |
+| Android Feeds / Settings column (Medium / Expanded) | **640dp**, centred beside the rail |
+| Android bottom sheet / snackbar (Medium / Expanded) | **560dp**, centred |
+| Android login form (inner screen) | **440dp**, centred both ways |
 
 The 900px reader column is centred in the reader pane with `52px 48px 80px` padding, so the text line is ~804px — about a **100-character measure** at 18px body / 1.65 line-height. This is wider than the classic 45–75 target, chosen deliberately: the reader pane (`flex: 1`) grows with the viewport, and at the original 620px cap that left more than half the pane as empty margin on a maximised 1920px window (~40% text fill). At 900px the column fills ~61% of a 1920px pane while still capping line length so it never stretches unbounded on ultrawide displays. The cap engages only once the pane exceeds 900px (viewport ≳ 1500px); below that the column is pane-limited and the measure shortens (≈91 chars at 1440px, ≈72 at 1280px). **Don't widen it past 900px** — the cap is what stops the line growing without bound. If the user wants a different measure, change this number or the body font size, not the pane chrome.
 
@@ -284,26 +292,58 @@ On **Settings**, the article-list + reader columns collapse into a single conten
 
 Below 1100px, the desktop layout is not designed — the design assumes the responsive break to mobile happens here, not a tablet-specific layout. (If the codebase needs a tablet breakpoint, the desktop layout simply downsizes until it can't fit, then jumps to mobile.)
 
-### Mobile layout (Android)
+### Mobile layout (Android · Galaxy Z Fold 8)
+
+The Fold 8 has two panels, and the layout is chosen by **window width**, not by device name — so it also does the right thing if a panel is ever split or resized.
+
+| | Cover | Inner (landscape) | Inner (portrait) |
+|---|---|---|---|
+| Size | 475 × 751 dp | 933 × 704 dp | 704 × 933 dp |
+| Window size class (width) | **Compact** (< 600dp) | **Expanded** (≥ 840dp) | **Medium** (600–839dp) |
+| Navigation | Bottom tab bar | Nav rail (76dp) | Nav rail (76dp) |
+| Panes | One; reader pushes over the list | **List 360dp + reader** (list-detail) | One; reader pushes inside the pane |
+| Top inset (status bar) | 42dp | 40dp | 40dp |
+| Bottom inset | 15dp | 15dp | 15dp |
+| Cutout | Punch-hole inside the status bar | None | None |
+
+**Edge-to-edge.** The app draws behind both system bars on both panels. Page backgrounds run to the physical edges; the status bar is transparent, with `ink` glyphs; headers add the **top inset** to their own padding (`top-inset + 14dp`) and scroll areas add the **bottom inset** to theirs. Nothing interactive may sit in the top inset. The cover's punch-hole sits inside the status bar, so it never overlaps content. On the inner screen the 15dp bottom inset is the Samsung taskbar's; on the cover it is the gesture bar's. Treat both as "keep controls out of the bottom 15dp".
+
+**System-gesture zones.** The left and right edges carry a 30dp (78px) back-gesture zone on both panels. Horizontal swipes that start within 30dp of a side edge belong to the system; do not put swipe-driven controls there. Taps are unaffected, so the rail's destinations at the left edge are fine.
+
+**Compact — cover (475 × 751)**
 
 ```
 ┌──────────────────────┐
-│  OS status bar       │  ← top inset (~14dp on Android)
-├──────────────────────┤
-│  Large title header  │  ← serif H1 + small subtitle (no top icons)
+│  status bar, 42dp    │  ← transparent, drawn over the page; punch-hole at centre
+│  Large title header  │  ← top-inset + 14 padding; serif H1 + small subtitle
 ├──────────────────────┤
 │  Article list        │
 │  (scrolls)           │
 ├──────────────────────┤
 │  Tab bar             │  ← absolutely positioned, full-bleed,
 │                      │     panel @ 94% + backdrop-filter blur,
-│                      │     30dp bottom inset
+│  gesture bar, 15dp   │     15dp bottom inset
 └──────────────────────┘
 ```
+
+This is the phone layout, specified screen by screen in §Mobile (Android) · … below. At 475dp the 22dp side margins leave a 431dp content width.
 
 Tapping an article row pushes a full-screen reader; the tab bar **hides** while the reader is open. The reader's own top bar gets a back chevron (`‹ {feedName}`) in `accent` that pops back to the list at its previous scroll position (READ-1c).
 
 The Android header **does not have any top icons** — no hamburger, no search affordance. The tab bar IS the primary nav (per FEATURES.md — the mobile filter chips are dropped). Search lives inside the Feeds screen, opened as a full-screen **search mode** from its app-bar `⌕` (see §Mobile (Android) · Feeds).
+
+**Medium and Expanded — inner screen.** The tab bar becomes a left **navigation rail** and the content area is arranged per §Mobile (Android) · Inner screen. In landscape (Expanded) Unread / All become list-detail:
+
+```
+┌────┬─────────────────┬──────────────────────────────┐
+│    │                 │                              │
+│rail│  Article list   │   Reader pane                │
+│76  │  360            │   fills, text ≤ 600          │
+│    │                 │                              │
+└────┴─────────────────┴──────────────────────────────┘
+```
+
+Below 600dp the phone layout applies; between 600 and 839dp the rail stays but the content is a single pane (the reader pushes inside it). **Half-folded (flex) posture, split-screen / multi-window and the edge-panel handle were not measured and are not designed.**
 
 ---
 
@@ -485,6 +525,7 @@ Vertical flex, full-bleed `bg`. Top to bottom:
   - **Excerpt** — sans 12.5px `ink2` line-height 1.45, 2-line clamp. Hidden in compact density.
   - **Thumbnail** — 56×56 striped placeholder, only in card or comfy mode.
   - **Min-read line** — sans 10.5px `ink3` tabular-nums.
+- **Selected row** *(Expanded list-detail only)* — the row whose article is open in the reader pane gets a `panel` background and a 2px `accent` bar on its left edge, the same treatment as the web list. The cover and Medium layouts have no selected state (the reader replaces the list).
 - **Pull-to-refresh indicator** — a centred row above the list, only visible while loading. Sans 11px `ink3` "Refreshing…" preceded by a 14×14 spinner: 2px `border` ring with the top quadrant in `accent`, rotating 360° on an `.8s linear infinite` keyframe. (This is the one motion exception in the design — see Animation.)
 
 ### Mobile (Android) · Reader
@@ -494,8 +535,8 @@ Vertical flex on `bg`. Top to bottom:
 - **Top bar** — top-inset + 10px padding-top, 16px horizontal, 10px padding-bottom, `bg` background, 1px bottom `border`.
   - **Back chevron** — `‹ {feedName}` in sans 14px `accent`, 4/6 padding. Pops back to the list at its previous scroll position (READ-1c).
   - **Right cluster** — 4px gap: three small buttons. **`↩` Mark unread** (only when the article is read), **`Aa`** (font-size popover), **`↗`** (real `<a>` to `article.link`, target `_blank`). Each: 6/10 padding, 4px radius, 1px `border`, `panel` background, sans 12px `ink2`.
-- **Font-size popover** — anchored top: 56, right: 16; otherwise identical to the desktop picker (see Reader / Font-size picker above), at 6px padding gap.
-- **Body** — 24/24/80 padding, scrollable.
+- **Font-size popover** — anchored directly under the top bar: `top: top-inset + 42`, right: 16 (the top bar is taller now that it clears the status bar, so a fixed `top: 56` would cover the buttons); otherwise identical to the desktop picker (see Reader / Font-size picker above), at 6px padding gap.
+- **Body** — 24/24/80 padding, scrollable. (Inside the inner screen's reader pane the padding is 32/32/56 and the text column is capped at 600dp — see §Mobile (Android) · Inner screen.)
   - **Meta eyebrow** — sans 10.5px 0.08em uppercase `ink3`: `Field Notes · M. Quinn · 2h`.
   - **H1** — serif 26/500 1.15 −0.02em `ink`. 12px below.
   - **Dek** — serif italic 16/1.5 `ink2`. 22px below.
@@ -522,7 +563,7 @@ The Feeds tab keeps the grouped-by-category list shape but is now a **full categ
 
 #### Bottom sheets
 
-Every category-management and per-feed edit that isn't inline uses a bottom sheet: **Add feed**, **Move to category…**, **Rename feed**, **Change URL**, **Fetch interval**, **New category**, **Rename category**, **Delete category**. Shape: absolutely positioned at the bottom, `bg` background, 1px top `border` in `borderStrong`, 14px top corner radius, `0 -12px 40px rgba(0,0,0,.16)` shadow, 10/0/30 padding, over a `rgba(20,25,40,.32)` + 2px-blur scrim. A 36×4 grab handle (`border`, 2px radius) sits centred at top; a serif 20/500 title follows; then the sheet body; then a button row — **Cancel** (reader-button shape) + a primary (`ink` bg / `panel` text, or the `danger` variant: `panel` bg, 1px `danger` border, `danger` text for destructive confirms).
+Every category-management and per-feed edit that isn't inline uses a bottom sheet: **Add feed**, **Move to category…**, **Rename feed**, **Change URL**, **Fetch interval**, **New category**, **Rename category**, **Delete category**. Shape: absolutely positioned at the bottom (on Medium / Expanded windows capped at **560dp wide and centred**, with the scrim still covering the whole window, rail included), `bg` background, 1px top `border` in `borderStrong`, 14px top corner radius, `0 -12px 40px rgba(0,0,0,.16)` shadow, 10/0/30 padding, over a `rgba(20,25,40,.32)` + 2px-blur scrim. A 36×4 grab handle (`border`, 2px radius) sits centred at top; a serif 20/500 title follows; then the sheet body; then a button row — **Cancel** (reader-button shape) + a primary (`ink` bg / `panel` text, or the `danger` variant: `panel` bg, 1px `danger` border, `danger` text for destructive confirms).
 
 - **Selection sheets** (Move, Fetch interval, Delete → reassign) use **radio rows**: an 18×18 circle (filled `accent` when active), a serif 16/500 label (`accent` when active), and an optional italic note (`current` / `default`).
 - **Add feed** notes that the feed lands in **Uncategorized** ("Added to 'Uncategorized' — move it to another category afterward from the feed's ⋯ menu"); the user re-files it after subscribing (SUBS-2).
@@ -583,12 +624,13 @@ Vertical flex on `panel` (not `bg` — the login page sits on the "card" backgro
 - **Form** — 20/22 padding-top, 20px gap. Fields are the same shape as web. The password field's `enterKeyHint="go"` and the username field's `enterKeyHint="next"` configure the Android IME action labels (AUTH-1b).
 - **Auth error** — `compact` variant of the same component: sans 12px `danger` on `accentSoft` with 1px `danger` border, 8/12 padding.
 - **Primary button** — same shape as web. (No secondary row, divider, ghost buttons, or footer — same as web, username + password is the only auth path.)
+- **Inner screen** — the same screen held to a **440dp column**, centred horizontally and vertically on the `panel` page (top-inset still honoured). Without the cap the form would stretch to the full ~890dp panel width.
 
 ### Mobile (Android) · Tab bar
 
 The defining piece of mobile chrome.
 
-- **Position** — `position: absolute; left: 0; right: 0; bottom: 0;`. 30px padding-bottom (gesture clearance), 6px padding-top, 1px top `border`. `zIndex: 20` so it sits over the scrolling list.
+- **Position** — `position: absolute; left: 0; right: 0; bottom: 0;`. padding-bottom equal to the **bottom inset** (15dp on the Fold 8, so the bar extends under the gesture bar), 6px padding-top, 1px top `border`. `zIndex: 20` so it sits over the scrolling list.
 - **Background** — `panel` at ~94% opacity (`#f9fafb` with alpha `f0` = 240/255), plus `backdrop-filter: blur(24px)` and `-webkit-backdrop-filter: blur(24px)`. This is the only visually critical effect in the entire design. **Do not flatten** the alpha background to opaque `panel`; the slightly-translucent layer on top of a blurred article-list under-layer is what makes the bar feel quiet rather than heavy.
 - **Layout** — four equal flex items.
 - **Per tab** — vertical flex, 3px gap. Top: a serif glyph 18px in a 4/18 pill (4px vertical, 18px horizontal padding), 999px radius. Bottom: sans 10px label.
@@ -596,7 +638,42 @@ The defining piece of mobile chrome.
   - **Inactive**: tab colour = `ink3`, glyph pill background = transparent, label weight = 500.
 - **Tabs**, in this exact order: **Unread** (`◉`) · **All** (`☰`) · **Feeds** (`⌒`) · **Settings** (`◌`). The Reader screen hides the tab bar entirely (READ-1b).
 
+The tab bar is the **Compact** (cover) navigation only; from 600dp up it is replaced by the rail below.
+
 On Android, replace `backdrop-filter` with a translucent `Modifier.background(Color(0xF0F9FAFB))` over the parent's scroll content — the platform doesn't support a true backdrop blur on the tab bar surface yet, and overlay-based fakes look worse than the flat translucent fallback. The blur is the web-only luxury.
+
+### Mobile (Android) · Inner screen (Medium / Expanded)
+
+The inner screen runs the same screens and atoms as the cover — same header, rows, sheets, tones, copy — in a different shell. Nothing here introduces a new colour, radius or type size; it only rearranges what exists. Story board: the **Fold 8 · Inner screen** sections.
+
+**Navigation rail** — 76dp wide, full height, `panel` background, 1px right `border`. Top padding `top-inset + 14`, bottom padding `bottom-inset + 14`. Top to bottom: the **"Feed." wordmark** (serif 15/500, −0.01em, `accent` trailing dot — the sidebar mark, scaled), 22px gap, then the four destinations in the tab bar's order — **Unread · All · Feeds · Settings** — each a 76dp-wide button with 8px vertical padding: serif 18px glyph in a 4/18 pill (999px radius) over a sans 10px label, 3px gap, 4px between items. Active: `accent` colour, `accentSoft` pill, label weight 600; inactive: `ink3`, transparent pill, weight 500 — identical to the tab bar. Top-aligned; no footer, no sync status (sync failures use the same header row and snackbar as the cover). The rail never hides, not even while a reader is open.
+
+**Unread / All — Expanded (list-detail).** Rail · **list pane 360dp** · **reader pane** filling the rest (≈ 495dp at 933).
+- **List pane** — 1px right `border`, `bg`. The standard Android list header (serif 30/500 title, sans 12 `ink3` subtitle, `top-inset + 14` padding) over the standard article rows; scroll padding-bottom is `bottom-inset + 24` (no tab bar to clear). The selected row follows §Mobile (Android) · Article list.
+- **Reader pane** — `bg`. Top bar: `top-inset + 10` / 16 / 10 padding, 1px bottom `border`; on the left the **feed name** in sans 14 `ink2` as plain text (no back chevron — the list is already on screen), on the right the same `↩` / `Aa` / `↗` cluster. Body: 32/32/56 padding, with the text column capped at **600dp** and centred in the pane. At the default 17sp that is ~55 characters per line in the 431dp column the 933dp panel actually yields — the classic comfortable measure, deliberately narrower than web's 900px column because this is a handheld, held-distance screen.
+- **Nothing selected** — the reader pane shows the web empty state: a 32px `ink2` serif em-dash over serif italic 16px `ink3` "Select an article to begin reading." (READ-6). Nothing is auto-selected on arrival.
+- Marking a row read (`✓`) does not select it. Switching tab keeps the selection; coming back to Unread / All shows the same article.
+
+**Unread / All — Medium (portrait).** Rail · one pane (≈ 628dp at 704). The pane is the list; tapping a row replaces it with the reader (a push *inside the pane*, rail stays) whose top bar has the `‹ {feedName}` back chevron exactly as on the cover. Tapping a rail destination while a reader is open closes it.
+
+**Feeds and Settings — Medium and Expanded.** One column, **max 640dp, centred** in the space beside the rail, with 1px `border` hairlines on its left and right edges so it reads as a page. Header, rows, menus and sheets are the cover's, unchanged. Feeds deliberately does **not** split into rail + pane like web: Android has no drag-and-drop and no per-feed article surface (FEATURES.md FEED-2), so a second pane would have nothing to show. Settings rows (segmented controls, hints) fit the 640dp column as-is.
+
+**Sheets, snackbars, big states.** Bottom sheets: 560dp max, centred; the scrim covers the **whole window** including the rail. Snackbar: see §Toasts / snackbars. Big mid-pane state: replaces the list and reader panes (rail stays); same 320dp text column as the cover, vertically centred. Modal interrupt: unchanged (centred card).
+
+**Login.** 440dp column, centred both ways — see §Mobile (Android) · Login.
+
+**Fold continuity.** Folding, unfolding and rotating must never lose the user's place. The same state (active tab, selected article, list and reader scroll, font size, density, any open sheet) is rendered by whichever layout the new window width selects:
+
+| From | To | Result |
+|---|---|---|
+| Cover · reader open on article X | Inner landscape | List + reader, X selected and its row highlighted |
+| Cover · reader open on article X | Inner portrait | Reader X pushed inside the pane; `‹` returns to the list |
+| Cover · list | Inner landscape | List + empty reader pane |
+| Inner landscape · X selected | Cover | List with reader X pushed on top; back returns to the list |
+| Inner landscape · nothing selected | Cover | List |
+| Inner portrait ↔ landscape | — | Same tab, same article; only the pane arrangement changes |
+
+Behaviour is specified in [FEATURES.md](FEATURES.md) NAV-3 – NAV-5.
 
 ---
 
@@ -829,7 +906,7 @@ For routes that genuinely cannot show anything until data arrives (cold boot fro
 
 Web uses banners; Android uses snackbars where ephemeral confirmation is needed (failed pull-to-refresh, OPML-import summary, "marked 12 articles read"). The story board's mobile edge-case artboards render them; this section codifies the rules behind those artboards:
 
-- 56dp tall (single-line) or 80dp (two-line), full-width minus 16dp horizontal gutters, 16dp above the bottom-nav tab bar (or above the gesture inset if the tab bar is hidden).
+- 56dp tall (single-line) or 80dp (two-line), full-width minus 16dp horizontal gutters, 16dp above the bottom-nav tab bar (or above the bottom inset if the tab bar is hidden). On Medium / Expanded windows there is no tab bar: the snackbar is capped at 560dp, centred in the content area (right of the rail), 16dp above the bottom inset.
 - `ink` background, `panel` text, sans 14 / line-height 1.4. 4px radius. No shadow.
 - One optional trailing action in `accent` text (right-aligned, sans 13 / 500).
 - 4s default; 6s with an action; sticky until dismissed when the error is unrecoverable.

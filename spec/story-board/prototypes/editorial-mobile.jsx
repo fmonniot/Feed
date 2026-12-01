@@ -7,7 +7,7 @@
 // from the same in-product store as the desktop editorial (density, font
 // size, refresh cadence, retention).
 
-function EdMHeader({ title, subtitle, topInset = 14 }) {
+function EdMHeader({ title, subtitle, topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <div style={{
@@ -23,16 +23,19 @@ function EdMHeader({ title, subtitle, topInset = 14 }) {
   );
 }
 
-function EdMArticleCard({ a, onOpen, density, viewMode, isUnread = true, onMarkRead = null }) {
+function EdMArticleCard({ a, onOpen, density, viewMode, isUnread = true, onMarkRead = null, selected = false }) {
   const ED_C = React.useContext(EdThemeContext);
   const feed = FEED_BY_ID[a.feed];
   const pad = density === 'compact' ? '12px 22px' : density === 'comfy' ? '20px 22px' : '16px 22px';
   return (
     <div onClick={() => onOpen(a.id)} style={{
-      cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 8,
-      padding: pad, borderBottom: `1px solid ${ED_C.border}`, background: ED_C.bg,
+      cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 8, position: 'relative',
+      padding: pad, borderBottom: `1px solid ${ED_C.border}`,
+      background: selected ? ED_C.panel : ED_C.bg,
       width: '100%', boxSizing: 'border-box',
     }}>
+      {/* Selected row (two-pane list only): 2px accent bar on the left edge, same as web. */}
+      {selected ? <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, background: ED_C.accent }} /> : null}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: ED_C.ink3 }}>
         <span style={{ width: 6, height: 6, borderRadius: '50%', background: `oklch(0.65 0.12 ${feed.hue})` }} />
         <span style={{ fontWeight: 500, color: ED_C.ink2 }}>{feed.name}</span>
@@ -93,7 +96,7 @@ function EdMTabBar({ tab, setTab }) {
   ];
   return (
     <div style={{
-      position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 30, paddingTop: 6,
+      position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: FOLD_BOTTOM, paddingTop: 6,
       background: `${ED_C.panel}f0`, borderTop: `1px solid ${ED_C.border}`,
       backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
       display: 'flex', fontFamily: edUiFont, zIndex: 20,
@@ -120,7 +123,13 @@ function EdMTabBar({ tab, setTab }) {
   );
 }
 
-function EdMReaderScreen({ article, fontSize, onBack, topInset = 14, isUnread = false, onMarkUnread = null }) {
+// variant 'push'  — full-screen reader pushed over the list (cover, Compact width).
+// variant 'pane'  — reader living inside the inner screen's content area (Medium /
+//                   Expanded width): text column capped at 600dp and centred. Pass
+//                   `onBack` for the Medium single-pane push (shows ‹ feed); omit it
+//                   for the Expanded list-detail reader, where the list is already
+//                   on screen and the top bar just names the feed.
+function EdMReaderScreen({ article, fontSize, onBack, topInset = FOLD_TOP_COVER, isUnread = false, onMarkUnread = null, variant = 'push' }) {
   const ED_C = React.useContext(EdThemeContext);
   const feed = FEED_BY_ID[article.feed];
   const [fsOpen, setFsOpen] = React.useState(false);
@@ -135,10 +144,14 @@ function EdMReaderScreen({ article, fontSize, onBack, topInset = 14, isUnread = 
         background: ED_C.bg, borderBottom: `1px solid ${ED_C.border}`,
         fontFamily: edUiFont,
       }}>
-        <button onClick={onBack} style={{
-          all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
-          color: ED_C.accent, fontSize: 14, padding: '4px 6px',
-        }}>‹ {feed.name}</button>
+        {onBack ? (
+          <button onClick={onBack} style={{
+            all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
+            color: ED_C.accent, fontSize: 14, padding: '4px 6px',
+          }}>‹ {feed.name}</button>
+        ) : (
+          <span style={{ color: ED_C.ink2, fontSize: 14, padding: '4px 6px' }}>{feed.name}</span>
+        )}
         <div style={{ display: 'flex', gap: 4 }}>
           {onMarkUnread ? (
             <button onClick={onMarkUnread} style={edMIconBtn(ED_C)}>↩</button>
@@ -149,11 +162,12 @@ function EdMReaderScreen({ article, fontSize, onBack, topInset = 14, isUnread = 
       </div>
 
       {fsOpen ? (
-        <EdFontSizePicker size={size} setSize={setSize} onDismiss={() => setFsOpen(false)} />
+        <EdFontSizePicker size={size} setSize={setSize} onDismiss={() => setFsOpen(false)} top={topInset + 42} />
       ) : null}
 
-      <div style={{ flex: 1, overflow: 'auto', padding: '24px 24px 80px',
-        fontFamily: edSerifFont, color: ED_C.ink }}>
+      <div style={{ flex: 1, overflow: 'auto', fontFamily: edSerifFont, color: ED_C.ink,
+        padding: variant === 'pane' ? '32px 32px 56px' : '24px 24px 80px' }}>
+        <div style={variant === 'pane' ? { maxWidth: 600, margin: '0 auto' } : undefined}>
         <div style={{
           fontFamily: edUiFont, fontSize: 10.5, letterSpacing: '.08em',
           textTransform: 'uppercase', color: ED_C.ink3, marginBottom: 12,
@@ -183,6 +197,7 @@ function EdMReaderScreen({ article, fontSize, onBack, topInset = 14, isUnread = 
             {article.link}
           </a>
         </div>
+        </div>
       </div>
     </div>
   );
@@ -194,7 +209,7 @@ const edMIconBtn = (ED_C) => ({
   fontSize: 12, color: ED_C.ink2,
 });
 
-function EdMSubsScreen({ topInset = 14 }) {
+function EdMSubsScreen({ topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   const [q, setQ] = React.useState('');
   const matches = (f) => f.name.toLowerCase().includes(q.trim().toLowerCase());
@@ -259,7 +274,7 @@ function EdMSubsScreen({ topInset = 14 }) {
   );
 }
 
-function EdMSettingsScreen({ topInset = 14, tweak, setTweak, onLogout }) {
+function EdMSettingsScreen({ topInset = FOLD_TOP_COVER, tweak, setTweak, onLogout }) {
   const ED_C = React.useContext(EdThemeContext);
   const Seg = ({ value, options, onChange, format }) => (
     <div style={{ display: 'flex', border: `1px solid ${ED_C.border}`, borderRadius: 4,
@@ -355,11 +370,11 @@ function EdMSettingsScreen({ topInset = 14, tweak, setTweak, onLogout }) {
 
 // Small popover bound to the reader's Aa button — works on both desktop & mobile,
 // rendered inline as an absolutely-positioned card.
-function EdFontSizePicker({ size, setSize, onDismiss }) {
+function EdFontSizePicker({ size, setSize, onDismiss, top = 56 }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <div style={{
-      position: 'absolute', top: 56, right: 16, zIndex: 30,
+      position: 'absolute', top, right: 16, zIndex: 30,
       background: ED_C.panel, border: `1px solid ${ED_C.borderStrong}`, borderRadius: 6,
       padding: 10, display: 'flex', gap: 6, fontFamily: edUiFont,
       boxShadow: '0 8px 24px rgba(0,0,0,.08)',
@@ -399,7 +414,7 @@ function EdMPullToRefresh({ loading }) {
   );
 }
 
-function EditorialMobilePrototype({ tweak, setTweak, fontSize = 17, theme = 'paper', topInset = 14 }) {
+function EditorialMobilePrototype({ tweak, setTweak, fontSize = 17, theme = 'paper', topInset = FOLD_TOP_COVER }) {
   const ED_C = ED_PALETTES[theme] || ED_PALETTES.paper;
   const density  = tweak?.density  || 'regular';
   const viewMode = tweak?.viewMode || 'list';
