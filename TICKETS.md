@@ -2202,7 +2202,7 @@ visual comparison (`paper-inner-landscape` / `paper-inner-portrait`) is pending 
 
 ---
 
-### #140 — Fold 8: list-detail Unread / All on the inner screen `[ ]`
+### #140 — Fold 8: list-detail Unread / All on the inner screen `[x]`
 
 Phase 4 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Expanded
 (≥ 840dp) shows a 360dp list beside the reader; Medium (600–839dp) pushes the reader inside
@@ -2221,6 +2221,28 @@ Depends on #139.
 - Tests: Robolectric list-detail and Medium push scenarios mirroring
   `scripts/shots/fold-interaction.mjs`; `ArticleRowTest` for `isOpen`; `ReaderScreenTest`
   per variant (back vs hide-list button, 600dp cap).
+- Big mid-pane states (first run, inbox zero) replace the list **and** reader panes in
+  Expanded (rail stays) — moved here from #143, since the panes only exist once built.
+
+**Implementation note:** `AdaptiveShellContent`'s `reader` slot is now
+`(ArticleItem, ReaderVariant) -> Unit`. The shell tree is unchanged (`Row { rail; Box {
+CenteredColumnPane > Scaffold > content() ; reader } }`): in Expanded on Unread / All the
+list pane is that same subtree held to 360dp by a modifier (`ListPaneWidth`) and the reader
+pane (or the READ-6 `ReaderEmptyPane`) is a *sibling* drawn at `padding(start = 360dp)`, so
+`content()` keeps its composition position in every layout. The reader pane only exists on
+Unread / All, so the selection survives tab switches without a reader on Feeds / Settings.
+Medium keeps one pane: the reader (`PaneWithBack`) covers it and a rail tap closes it
+(`onCloseArticle`); Compact is unchanged (`Push`). System back closes a covering reader
+(Compact / Medium) but is not handled in Expanded. `ArticleRow.isOpen` draws a `panel`
+background and a 2dp accent bar (overlay, no layout shift), hides the dot and `✓`, and loses
+to multi-select `isSelected`; `FeedScreenContent` takes `highlightOpenArticle` /
+`listBottomPadding` (the connected `FeedScreen` derives them from `LocalWindowLayout`, which
+the shell now also provides from its `layout` argument). `ReaderScreen` gains `variant`,
+`onToggleList` (the `⇤` / `⇥` button is rendered only when non-null; #141 wires it) and
+`listHidden`; the back glyph is now `‹`. The list pane reports a big mid-pane state through
+`ReportBigMidPaneState` / `LocalReportBigMidPaneState` so the shell drops the 360dp split.
+The reader is keyed by article id so a newly opened article starts at the top. Story-board
+visual comparison (`paper-inner-landscape` / `paper-inner-portrait`) is pending on a device.
 
 ---
 
@@ -2275,12 +2297,12 @@ top-aligns and scrolls when the keyboard is up. Depends on #139.
   `LocalContentStartInset`); scrim still covers the whole window, rail included.
 - Snackbars: 560dp max, centred on the content area, 16dp above the bottom inset; in
   Expanded the host sits at shell level, not inside the 360dp list pane. Cover unchanged.
-- Big mid-pane states replace list + reader panes in Expanded (rail stays).
+- Big mid-pane states replace list + reader panes in Expanded (rail stays) — _moved to
+  #140_ (needs the panes to exist).
 - `LoginScreen`: 440dp column centred both ways off Compact; with the IME up (both panels)
   it top-aligns, applies `imePadding()`, and brings the focused field + Sign in into view.
 - Tests: sheet and snackbar width/centre at `w933dp` and full width at `w475dp`;
-  `LoginScreenTest` for the 440dp column and Sign in above a forced IME inset;
-  `BigMidPaneStateTest` for the Expanded span.
+  `LoginScreenTest` for the 440dp column and Sign in above a forced IME inset.
 
 ---
 

@@ -1,0 +1,41 @@
+package eu.monniot.feed.ui.shell
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Width of the article list pane in the Expanded list-detail layout (VISUAL_SPEC: 360dp). */
+val ListPaneWidth: Dp = 360.dp
+
+/** Bottom scroll padding of an article list that has no tab bar below it (VISUAL_SPEC: inset + 24). */
+val ListBottomPadding: Dp = 24.dp
+
+/** Test tag on the 1px hairline between the list pane and the reader pane (Expanded). */
+internal const val LIST_PANE_DIVIDER_TAG = "list_pane_divider"
+
+/** Test tag on the container that draws the reader pane beside the list (Expanded). */
+internal const val READER_PANE_TAG = "shell_reader_pane"
+
+/**
+ * How the list pane tells the shell it is showing a big mid-pane state (first run, inbox zero,
+ * …). In Expanded such a state replaces BOTH the list and the reader pane (VISUAL_SPEC: rail
+ * stays; same text column as the cover, vertically centred), so the shell must not draw the
+ * 360dp split. Only the pane that builds the state knows it is showing one; the shell reads
+ * the report. Defaults to a no-op so previews and tests that don't host a shell are unaffected.
+ */
+internal val LocalReportBigMidPaneState = compositionLocalOf<(Boolean) -> Unit> { {} }
+
+/**
+ * Report from the composition that shows a big mid-pane state: `true` while [active], reset to
+ * `false` when this call leaves the composition (or [active] flips).
+ */
+@Composable
+fun ReportBigMidPaneState(active: Boolean) {
+    val report = LocalReportBigMidPaneState.current
+    DisposableEffect(active) {
+        report(active)
+        onDispose { report(false) }
+    }
+}

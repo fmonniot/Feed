@@ -3,6 +3,7 @@ package eu.monniot.feed.ui.feed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
@@ -42,6 +44,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.monniot.feed.FeedViewModel
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.data.Density
+import eu.monniot.feed.ui.shell.ListBottomPadding
+import eu.monniot.feed.ui.shell.LocalWindowLayout
+import eu.monniot.feed.ui.shell.ReportBigMidPaneState
+import eu.monniot.feed.ui.shell.WindowLayout
 import eu.monniot.feed.ui.theme.BigMidPaneCaughtUp
 import eu.monniot.feed.ui.theme.BigMidPaneFirstRun
 import eu.monniot.feed.ui.theme.FeedSnackbar
@@ -137,6 +143,9 @@ fun FeedScreen(
     val feedsLoaded by viewModel.feedsLoaded.collectAsStateWithLifecycle()
     val hasMore by viewModel.hasMore.collectAsStateWithLifecycle()
     val selectedArticleId by viewModel.selectedArticleId.collectAsStateWithLifecycle()
+    // Fold 8: Medium and Expanded have no tab bar below the list (pad its end instead), and only
+    // Expanded shows the reader beside the list, so only there is the open row highlighted.
+    val layout = LocalWindowLayout.current
 
     LaunchedEffect(Unit) {
         viewModel.loadFeeds()
@@ -163,6 +172,8 @@ fun FeedScreen(
         initialFilter = initialFilter,
         hasMore = hasMore,
         selectedArticleId = selectedArticleId,
+        highlightOpenArticle = layout == WindowLayout.Expanded,
+        listBottomPadding = if (layout == WindowLayout.Compact) 0.dp else ListBottomPadding,
         onArticleClick = { articleId, title ->
             viewModel.openArticle(articleId)
             onArticleClick(articleId, title)
@@ -208,6 +219,14 @@ fun FeedScreenContent(
      * out from under the user mid-read — see FeedViewModelUnreadViewTest.
      */
     selectedArticleId: String? = null,
+    /**
+     * Fold 8 list-detail (#140): mark the row of [selectedArticleId] as the one open in the reader
+     * pane beside the list ([ArticleRow]'s `isOpen`). Only meaningful on Expanded; on Compact and
+     * Medium the list is not visible while a reader is open.
+     */
+    highlightOpenArticle: Boolean = false,
+    /** Extra scroll padding after the last row (no tab bar below it on Medium / Expanded). */
+    listBottomPadding: Dp = 0.dp,
     onArticleClick: (url: String, title: String) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: (() -> Unit)? = null,
@@ -288,6 +307,14 @@ fun FeedScreenContent(
             else -> snackbarHostState.currentSnackbarData?.dismiss()
         }
     }
+
+    // The two full-pane states below (first run, inbox zero) are the big mid-pane states; on the
+    // Expanded inner screen they must span the list AND reader area, so tell the shell.
+    val showsFirstRunState = articlesLoaded && filteredItems.isEmpty() &&
+        feedsLoaded && feedCount == 0 && onFirstRunPasteUrl != null && onFirstRunImportOpml != null
+    val showsCaughtUpState = articlesLoaded && filteredItems.isEmpty() && !showsFirstRunState &&
+        initialFilter == ArticleFilter.Unread && feedCount > 0 && onBrowseAll != null
+    ReportBigMidPaneState(active = showsFirstRunState || showsCaughtUpState)
 
     Box(
         modifier = modifier
@@ -401,6 +428,7 @@ fun FeedScreenContent(
 
                 LazyColumn(
                     state = listState,
+                    contentPadding = PaddingValues(bottom = listBottomPadding),
                     modifier = Modifier
                         .fillMaxSize()
                         .lazyColumnScrollbar(listState),
@@ -413,6 +441,7 @@ fun FeedScreenContent(
                             onMarkAsRead = onMarkAsRead?.let { { it(article.id) } },
                             selectionMode = selectionMode,
                             isSelected = article.id in selectedIds,
+                            isOpen = highlightOpenArticle && article.id == selectedArticleId,
                             onLongClick = onMarkArticlesAsRead?.let {
                                 {
                                     selectionMode = true

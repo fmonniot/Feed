@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
@@ -35,6 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -50,6 +54,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -377,13 +382,48 @@ fun htmlToAnnotatedString(
 // ---------------------------------------------------------------------------
 
 /**
- * Full-screen article reader. Pushed on top of [MainTabShell] via the outer
- * [NavController] so the tab bar is hidden while reading.
+ * How the reader is hosted (Fold 8 adaptive layout, VISUAL_SPEC §Mobile (Android) · Inner screen).
+ *
+ * - [Push]: Compact. Drawn over the whole shell; `‹ {feed}` back, 24/24/80 body padding.
+ * - [PaneWithBack]: Medium. Replaces the list inside the pane (rail stays); same top bar as
+ *   [Push], body 32/32/56 with the text column capped at [READER_TEXT_COLUMN_MAX_WIDTH].
+ * - [SideBySide]: Expanded. Sits beside the list, so there is no back (the list is already on
+ *   screen): an optional hide-list button, then the feed name as plain `ink2` text, and no
+ *   top-bar bottom border (the list header beside it is taller; two hairlines at different
+ *   heights would read as a step across the pane divider). Body as [PaneWithBack].
+ */
+enum class ReaderVariant { Push, PaneWithBack, SideBySide }
+
+/** Cap on the reader's text column in the pane variants (VISUAL_SPEC: 600dp, centred). */
+val READER_TEXT_COLUMN_MAX_WIDTH: Dp = 600.dp
+
+/** Test tag on the (possibly capped) text column inside the reader's scrolling body. */
+const val READER_TEXT_COLUMN_TAG = "reader_text_column"
+
+/** Test tag on the reader's top bar. */
+const val READER_TOP_BAR_TAG = "reader_top_bar"
+
+/** Test tag on the back button (Push / PaneWithBack only). */
+const val READER_BACK_TAG = "reader_back"
+
+/** Test tag on the hide / show list button (SideBySide only, when a toggle is wired). */
+const val READER_TOGGLE_LIST_TAG = "reader_toggle_list"
+
+/**
+ * Article reader. [AdaptiveShellContent] draws it over the shell (Compact), in place of the
+ * list inside the pane (Medium) or beside the list (Expanded), per [variant].
  *
  * @param article   the article to display
  * @param fontSize  body font size in sp (from [UserPrefs.Snapshot.fontSize])
  * @param onBack    called when the back button is tapped, or on the system back
- *                  gesture/button (see [BackHandler])
+ *                  gesture/button (see [BackHandler]). Unused by [ReaderVariant.SideBySide],
+ *                  which has no back affordance and leaves system back to the host.
+ * @param variant   how the reader is hosted; see [ReaderVariant].
+ * @param onToggleList [ReaderVariant.SideBySide] only: when non-null the top bar shows the
+ *                  `⇤` / `⇥` reader-shape button that hides / shows the list pane (NAV-6);
+ *                  null renders no button, so there is never a dead one.
+ * @param listHidden whether the list pane is currently hidden: flips the button to `⇥`
+ *                  "Show list" (otherwise `⇤` "Hide list").
  * @param onOpenExternally  called with [article]'s url when the "↗ Open" button or the
  *                          footer URL is tapped (BUG-32 / READ-5); defaults to
  *                          [LocalUriHandler.openUri], which fires an `ACTION_VIEW` intent.
@@ -397,16 +437,21 @@ fun ReaderScreen(
     onMarkAsUnread: () -> Unit = {},
     onOpenExternally: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    variant: ReaderVariant = ReaderVariant.Push,
+    onToggleList: (() -> Unit)? = null,
+    listHidden: Boolean = false,
 ) {
     val colors = LocalFeedColors.current
     val typography = LocalFeedTypography.current
     val borderColor = colors.border
+    val pane = variant != ReaderVariant.Push
     val uriHandler = LocalUriHandler.current
     val openExternally: (String) -> Unit = onOpenExternally ?: { url -> uriHandler.openUri(url) }
 
     // Handle the system back gesture/button too, not just the top-bar back tap, so
-    // the selection-clearing in onBack always runs.
-    BackHandler(onBack = onBack)
+    // the selection-clearing in onBack always runs. Not in SideBySide: there the list is
+    // on screen, so system back keeps its normal meaning and never clears the selection.
+    BackHandler(enabled = variant != ReaderVariant.SideBySide, onBack = onBack)
 
     // Font-size cycling: 14 → 18 → 22 → 14 …
     val fontSizeSteps = listOf(14, 18, 22)
@@ -429,6 +474,9 @@ fun ReaderScreen(
         ReaderTopBar(
             feedName = article.feedTitle ?: "Back",
             onBack = onBack,
+            variant = variant,
+            onToggleList = onToggleList,
+            listHidden = listHidden,
             onCycleFontSize = {
                 val idx = fontSizeSteps.indexOf(currentFontSize)
                 val next = if (idx < 0 || idx >= fontSizeSteps.lastIndex) 0 else idx + 1
@@ -443,9 +491,23 @@ fun ReaderScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, bottom = 80.dp),
+                .padding(
+                    start = if (pane) 32.dp else 24.dp,
+                    end = if (pane) 32.dp else 24.dp,
+                    bottom = if (pane) 56.dp else 80.dp,
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(modifier = Modifier.height(24.dp))
+            // The text column: uncapped when pushed over the whole shell, capped at 600dp and
+            // centred in the pane variants. The same node in every variant, so the body keeps
+            // its composition position when the variant changes (a fold).
+            Column(
+                modifier = Modifier
+                    .widthIn(max = if (pane) READER_TEXT_COLUMN_MAX_WIDTH else Dp.Infinity)
+                    .fillMaxWidth()
+                    .testTag(READER_TEXT_COLUMN_TAG),
+            ) {
+            Spacer(modifier = Modifier.height(if (pane) 32.dp else 24.dp))
 
             // Meta line: sans 10.5sp uppercase 0.08em ink3
             val metaParts = buildList {
@@ -600,6 +662,8 @@ fun ReaderScreen(
                 }
             }
 
+            }
+
             // The reader is drawn full-screen over the shell with no tab bar below it, so
             // nothing else clears the navigation bar: end the scroll content above it.
             Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -614,13 +678,16 @@ fun ReaderScreen(
 /**
  * Sticky top bar for the reader.
  *
- * - Left: `← {feedName}` in 14sp accent, tappable as back button.
+ * - Left, [ReaderVariant.Push] / [ReaderVariant.PaneWithBack]: `‹ {feedName}` in 14sp accent,
+ *   tappable as back button. [ReaderVariant.SideBySide]: no back; the optional hide-list
+ *   button ([onToggleList]) then `{feedName}` as plain 14sp `ink2` text.
  * - Right cluster (4dp gap): small buttons (↩ / Aa / ↗ Open), each with
  *   6/10dp padding, 4dp corner radius, 1dp border in [FeedColors.border],
  *   [FeedColors.panel] background, 12sp [FeedColors.ink2] text.
  *
  * Top inset respects [WindowInsets.statusBars] (14dp typical on Android).
- * A 1px bottom border in [FeedColors.border] separates the bar from content.
+ * A 1px bottom border in [FeedColors.border] separates the bar from content, except in
+ * [ReaderVariant.SideBySide].
  */
 @Composable
 fun ReaderTopBar(
@@ -630,23 +697,30 @@ fun ReaderTopBar(
     onMarkAsUnread: () -> Unit = {},
     onOpenExternally: () -> Unit = {},
     modifier: Modifier = Modifier,
+    variant: ReaderVariant = ReaderVariant.Push,
+    onToggleList: (() -> Unit)? = null,
+    listHidden: Boolean = false,
 ) {
     val colors = LocalFeedColors.current
     val borderColor = colors.border
+    val sideBySide = variant == ReaderVariant.SideBySide
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.bg)
             .windowInsetsPadding(WindowInsets.statusBars)
+            .testTag(READER_TOP_BAR_TAG)
             .drawBehind {
-                // 1px bottom border
-                drawLine(
-                    color = borderColor,
-                    start = Offset(0f, size.height),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = 1.dp.toPx(),
-                )
+                // 1px bottom border (none beside the list: see ReaderVariant.SideBySide)
+                if (!sideBySide) {
+                    drawLine(
+                        color = borderColor,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
             },
     ) {
         Row(
@@ -655,21 +729,56 @@ fun ReaderTopBar(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Back button: "← feedName"
-            Text(
-                text = "← $feedName",
-                style = TextStyle(
-                    fontFamily = IbmPlexSans,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 14.sp,
-                    color = colors.accent,
-                ),
-                modifier = Modifier
-                    .clickable(onClick = onBack)
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                    .weight(1f),
-                maxLines = 1,
-            )
+            if (sideBySide) {
+                // No back: the list is already on screen. Hide-list button (when wired), then
+                // the feed name as plain ink2 text.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (onToggleList != null) {
+                        val label = if (listHidden) "Show list" else "Hide list"
+                        TopBarButton(
+                            label = if (listHidden) "⇥" else "⇤",
+                            onClick = onToggleList,
+                            modifier = Modifier
+                                .semantics { contentDescription = label }
+                                .testTag(READER_TOGGLE_LIST_TAG),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = feedName,
+                        style = TextStyle(
+                            fontFamily = IbmPlexSans,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 14.sp,
+                            color = colors.ink2,
+                        ),
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .weight(1f, fill = false),
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                // Back button: "‹ feedName"
+                Text(
+                    text = "‹ $feedName",
+                    style = TextStyle(
+                        fontFamily = IbmPlexSans,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        color = colors.accent,
+                    ),
+                    modifier = Modifier
+                        .clickable(onClick = onBack)
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .weight(1f)
+                        .testTag(READER_BACK_TAG),
+                    maxLines = 1,
+                )
+            }
 
             Spacer(modifier = Modifier.width(4.dp))
 

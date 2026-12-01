@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,7 +84,9 @@ import eu.monniot.feed.shared.UiState
 import eu.monniot.feed.shared.data.Density
 import eu.monniot.feed.ui.feed.ArticleFilter
 import eu.monniot.feed.ui.feed.FeedScreenContent
+import eu.monniot.feed.ui.reader.ReaderEmptyPane
 import eu.monniot.feed.ui.reader.ReaderScreen
+import eu.monniot.feed.ui.reader.ReaderVariant
 import eu.monniot.feed.shared.FeedUiItem
 import eu.monniot.feed.shared.api.Category
 import eu.monniot.feed.ui.subs.SubscriptionsScreenContent
@@ -293,12 +297,13 @@ fun MainTabShell(
         currentRoute = currentRoute,
         selectedArticle = selectedArticle,
         onCloseArticle = { viewModel.closeArticle() },
-        reader = { article ->
+        reader = { article, variant ->
             ReaderScreen(
                 article = article,
                 fontSize = prefs.fontSize,
                 onBack = { viewModel.closeArticle() },
                 onMarkAsUnread = { viewModel.markAsUnread(article.id) },
+                variant = variant,
             )
         },
         onTabSelected = { route ->
@@ -777,23 +782,31 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  *
  * - [WindowLayout.Compact]: bottom [FeedTabBar]; the reader is drawn full-screen over the
  *   shell, tab bar hidden.
- * - [WindowLayout.Medium] / [WindowLayout.Expanded]: the [FeedNavRail] replaces the tab bar
- *   (#139) and never hides; Feeds / Settings are held to a 640dp [CenteredColumnPane]. The
- *   reader is still interim: it covers the content area to the right of the rail (a rail tap
- *   closes it). #140 replaces that with list-detail panes at the `readerCoversShell`
- *   `when (layout)` below, which is the branch point.
+ * - [WindowLayout.Medium]: the [FeedNavRail] replaces the tab bar (#139) and never hides;
+ *   Feeds / Settings are held to a 640dp [CenteredColumnPane]. On Unread / All the reader
+ *   replaces the list inside the pane ([ReaderVariant.PaneWithBack], rail stays); `‹`, system
+ *   back and a rail tap close it (NAV-4).
+ * - [WindowLayout.Expanded]: same rail. On Unread / All the pane is split (#140): the list
+ *   (header + rows, 360dp, 1px right border) beside the reader pane
+ *   ([ReaderVariant.SideBySide], or the READ-6 empty state while nothing is selected). The
+ *   selection survives tab switches (the reader pane only draws on Unread / All) and system
+ *   back never clears it. A big mid-pane state shown by the list (first run, inbox zero)
+ *   replaces both panes instead (see [ReportBigMidPaneState]).
  *
- * The tab content ([content], the inner tab `NavHost`) is composed at the same position
- * whether or not a reader is showing, so list scroll positions and tab back stacks
- * survive opening and closing an article (and, later, a fold). Only the chrome around it
- * (tab bar) changes.
+ * The tab content ([content], the inner tab `NavHost`) is composed at the same position in
+ * every layout and whether or not a reader is showing, so list scroll positions and tab back
+ * stacks survive opening and closing an article (and, later, a fold). Only the chrome around
+ * it (tab bar, rail) and modifiers on its ancestors (the Expanded list pane's 360dp width)
+ * change; the reader pane is a *sibling* of that chain, never a parent.
  *
  * @param currentRoute route of the selected tab ([TabDestination.route]).
  * @param selectedArticle the open article, or null when no reader is showing.
  * @param onTabSelected a tab-bar / rail item was tapped.
- * @param onCloseArticle clear the selection (system back while a reader is showing).
- * @param topBar the per-tab header.
- * @param reader draws the reader for the given article; must fill its constraints.
+ * @param onCloseArticle clear the selection (system back / rail tap while a reader covers the
+ *   pane).
+ * @param topBar the per-tab header (in the Expanded split it sits above the list only).
+ * @param reader draws the reader for the given article in the given [ReaderVariant]; must fill
+ *   its constraints.
  * @param content the inner tab host.
  */
 @Composable
@@ -804,25 +817,36 @@ internal fun AdaptiveShellContent(
     onTabSelected: (String) -> Unit,
     onCloseArticle: () -> Unit,
     topBar: @Composable () -> Unit = {},
-    reader: @Composable (ArticleItem) -> Unit,
+    reader: @Composable (ArticleItem, ReaderVariant) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalFeedColors.current
     // Medium / Expanded swap the bottom tab bar for the left rail (it never hides).
     val railMode = layout != WindowLayout.Compact
-    val readerCoversShell = when (layout) {
-        // #140 (list-detail panes) replaces the Medium and Expanded branches: until then the
-        // reader covers the content area (right of the rail in rail mode).
-        WindowLayout.Compact,
-        WindowLayout.Medium,
-        WindowLayout.Expanded -> selectedArticle != null
-    }
     // Feeds / Settings never split: one centred reading-width column beside the rail.
     val centredTab = currentRoute == TabDestination.Feeds.route ||
         currentRoute == TabDestination.Settings.route
+    val onListTab = !centredTab
 
-    // Back closes the reader first. The reader registers the same handler for itself
+    // The list pane reports a big mid-pane state (first run, inbox zero) here; in Expanded it
+    // spans the whole area right of the rail instead of the 360dp list. Saveable so a fold /
+    // recreation doesn't flash the split before the pane reports again.
+    var listShowsBigState by rememberSaveable { mutableStateOf(false) }
+
+    // Expanded Unread / All: list pane + reader pane side by side.
+    val splitPanes = layout == WindowLayout.Expanded && onListTab && !listShowsBigState
+    // Compact / Medium: the reader takes the place of the list (Compact: the whole screen,
+    // Medium: the pane right of the rail). Medium only on Unread / All: a selection kept from
+    // an Expanded layout stays dormant under Feeds / Settings until the user is back on a list.
+    val readerCoversShell = when (layout) {
+        WindowLayout.Compact -> selectedArticle != null
+        WindowLayout.Medium -> selectedArticle != null && onListTab
+        WindowLayout.Expanded -> false
+    }
+
+    // Back closes a covering reader first. The reader registers the same handler for itself
     // (so it also works standalone); this one keeps the shell correct for any `reader` slot.
+    // Expanded has none: back keeps its normal meaning and never clears the selection.
     BackHandler(enabled = readerCoversShell, onBack = onCloseArticle)
 
     // The composition parent chain from here to `content()` is identical in every layout
@@ -834,12 +858,10 @@ internal fun AdaptiveShellContent(
             FeedNavRail(
                 currentRoute = currentRoute,
                 onNavigate = { route ->
-                    // While the reader covers the content area a tab switch would happen
-                    // invisibly underneath it, so a rail tap closes the reader first
-                    // (VISUAL_SPEC Medium: "tapping a rail destination while a reader is open
-                    // closes it"). #140 refines this for Expanded, where the selection
-                    // survives tab switches.
-                    if (readerCoversShell) onCloseArticle()
+                    // Medium (NAV-4): a rail tap while a reader is open closes it. Expanded
+                    // keeps the selection across tabs (NAV-3): coming back to Unread / All
+                    // shows the same article.
+                    if (layout == WindowLayout.Medium && selectedArticle != null) onCloseArticle()
                     onTabSelected(route)
                 },
             )
@@ -847,8 +869,17 @@ internal fun AdaptiveShellContent(
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             CompositionLocalProvider(
                 LocalContentStartInset provides if (railMode) NavRailWidth else 0.dp,
+                // Leaves (the connected article list) read the layout to decide on the open-row
+                // highlight and scroll padding; a forced `layout` here must reach them too.
+                LocalWindowLayout provides layout,
+                LocalReportBigMidPaneState provides { listShowsBigState = it },
             ) {
-                CenteredColumnPane(enabled = railMode && centredTab) {
+                CenteredColumnPane(
+                    enabled = railMode && centredTab,
+                    // Expanded split: the header + list (this subtree, including `content()`)
+                    // is held to 360dp by a modifier, not by moving it to another parent.
+                    modifier = if (splitPanes) Modifier.width(ListPaneWidth) else Modifier,
+                ) {
                     Scaffold(
                         topBar = topBar,
                         bottomBar = {
@@ -885,7 +916,36 @@ internal fun AdaptiveShellContent(
                     }
                 }
 
-                if (readerCoversShell && selectedArticle != null) {
+                if (splitPanes) {
+                    // The reader pane is a sibling of the list pane, never its parent, so
+                    // `content()` keeps its composition position. Nothing selected: READ-6.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = ListPaneWidth)
+                            .background(colors.bg)
+                            .testTag(READER_PANE_TAG),
+                    ) {
+                        if (selectedArticle != null) {
+                            // Keyed by id so opening another article starts it at the top
+                            // instead of inheriting the previous one's scroll position.
+                            key(selectedArticle.id) {
+                                reader(selectedArticle, ReaderVariant.SideBySide)
+                            }
+                        } else {
+                            ReaderEmptyPane()
+                        }
+                    }
+                    // 1px border between the panes (the list pane's right border).
+                    Box(
+                        modifier = Modifier
+                            .offset(x = ListPaneWidth - 1.dp)
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(colors.border)
+                            .testTag(LIST_PANE_DIVIDER_TAG),
+                    )
+                } else if (readerCoversShell && selectedArticle != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -895,7 +955,13 @@ internal fun AdaptiveShellContent(
                             .pointerInput(Unit) {}
                             .testTag(READER_OVERLAY_TAG),
                     ) {
-                        reader(selectedArticle)
+                        key(selectedArticle.id) {
+                            reader(
+                                selectedArticle,
+                                if (layout == WindowLayout.Compact) ReaderVariant.Push
+                                else ReaderVariant.PaneWithBack,
+                            )
+                        }
                     }
                 }
             }
@@ -1008,7 +1074,7 @@ private fun ShellUnreadPreview() {
             layout = WindowLayout.Compact,
             selectedArticle = null,
             onCloseArticle = {},
-            reader = {},
+            reader = { _, _ -> },
             currentRoute = TabDestination.Unread.route,
             onTabSelected = {},
             topBar = {
@@ -1042,7 +1108,7 @@ private fun ShellAllArticlesPreview() {
             layout = WindowLayout.Compact,
             selectedArticle = null,
             onCloseArticle = {},
-            reader = {},
+            reader = { _, _ -> },
             currentRoute = TabDestination.All.route,
             onTabSelected = {},
             topBar = {
@@ -1084,7 +1150,7 @@ private fun ShellFeedsPreview() {
             layout = WindowLayout.Compact,
             selectedArticle = null,
             onCloseArticle = {},
-            reader = {},
+            reader = { _, _ -> },
             currentRoute = TabDestination.Feeds.route,
             onTabSelected = {},
             topBar = {
