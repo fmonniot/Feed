@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -49,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -91,6 +93,7 @@ import eu.monniot.feed.shared.FeedUiItem
 import eu.monniot.feed.shared.api.Category
 import eu.monniot.feed.ui.subs.SubscriptionsScreenContent
 import eu.monniot.feed.ui.subs.FeedBottomSheet
+import eu.monniot.feed.ui.theme.FeedSnackbarHost
 import eu.monniot.feed.ui.theme.FeedTheme
 import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
@@ -474,14 +477,21 @@ fun MainTabShell(
     // Ticket #9: confirmation dialog for "Mark all as read" above the
     // MARK_ALL_READ_CONFIRM_THRESHOLD.
     if (showMarkAllReadDialog) {
-        MarkAllReadConfirmDialog(
-            unreadCount = unreadCount,
-            onConfirm = {
-                viewModel.markAllAsRead()
-                showMarkAllReadDialog = false
-            },
-            onDismiss = { showMarkAllReadDialog = false },
-        )
+        // This sheet sits outside AdaptiveShellContent's content subtree, so it would see a 0dp
+        // start inset; re-provide the rail width so it centres on the content area like every
+        // other sheet (#143).
+        CompositionLocalProvider(
+            LocalContentStartInset provides if (LocalWindowLayout.current != WindowLayout.Compact) NavRailWidth else 0.dp,
+        ) {
+            MarkAllReadConfirmDialog(
+                unreadCount = unreadCount,
+                onConfirm = {
+                    viewModel.markAllAsRead()
+                    showMarkAllReadDialog = false
+                },
+                onDismiss = { showMarkAllReadDialog = false },
+            )
+        }
     }
 }
 
@@ -821,6 +831,7 @@ internal fun AdaptiveShellContent(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalFeedColors.current
+    val shellSnackbarHost = remember { SnackbarHostState() }
     // Medium / Expanded swap the bottom tab bar for the left rail (it never hides).
     val railMode = layout != WindowLayout.Compact
     // Feeds / Settings never split: one centred reading-width column beside the rail.
@@ -873,6 +884,9 @@ internal fun AdaptiveShellContent(
                 // highlight and scroll padding; a forced `layout` here must reach them too.
                 LocalWindowLayout provides layout,
                 LocalReportBigMidPaneState provides { listShowsBigState = it },
+                // Rail mode: one snackbar host centred on this content area (#143); screens
+                // post to it. Compact keeps the in-screen hosts above the tab bar.
+                LocalShellSnackbarHostState provides if (railMode) shellSnackbarHost else null,
             ) {
                 CenteredColumnPane(
                     enabled = railMode && centredTab,
@@ -963,6 +977,24 @@ internal fun AdaptiveShellContent(
                             )
                         }
                     }
+                }
+
+                // 560dp max, centred on the content area, 16dp above the bottom inset (#143).
+                // Spans the whole area right of the rail (list + reader panes), so it is a
+                // sibling of the 360dp list pane, drawn last to sit over both panes and over the
+                // Compact / Medium reader overlay.
+                if (railMode) {
+                    FeedSnackbarHost(
+                        hostState = shellSnackbarHost,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                            .padding(16.dp)
+                            .widthIn(max = OverlayMaxWidth)
+                            .fillMaxWidth()
+                            .testTag(SHELL_SNACKBAR_HOST_TAG),
+                        snackbarModifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

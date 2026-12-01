@@ -32,6 +32,7 @@ import eu.monniot.feed.shared.FeedUiItem
 import eu.monniot.feed.shared.api.Category
 import eu.monniot.feed.shared.deriveFeedErrorDetail
 import eu.monniot.feed.shared.deriveFeedErrorSummary
+import eu.monniot.feed.ui.shell.LocalShellSnackbarHostState
 import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
 import eu.monniot.feed.ui.theme.SourceSerif4
@@ -199,7 +200,9 @@ fun SubscriptionsScreenContent(
 ) {
     val colors = LocalFeedColors.current
     val typography = LocalFeedTypography.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    // Medium / Expanded: post to the shell-level host (centred on the content area, #143).
+    val shellSnackbarHost = LocalShellSnackbarHostState.current
+    val snackbarHostState = shellSnackbarHost ?: remember { SnackbarHostState() }
 
     // Dialog / sheet state
     var showAddDialog by remember { mutableStateOf(false) }
@@ -388,10 +391,12 @@ fun SubscriptionsScreenContent(
         }
 
         // Snackbar
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (shellSnackbarHost == null) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 
     // ---- Sheets & dialogs ----

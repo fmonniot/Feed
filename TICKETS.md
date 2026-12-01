@@ -2285,7 +2285,7 @@ READ-3 on Android: `Aa` cycles 14/18/22 in local state instead of opening the pi
 
 ---
 
-### #143 — Fold 8: sheets, snackbars, big states and login on the inner screen `[ ]`
+### #143 — Fold 8: sheets, snackbars, big states and login on the inner screen `[x]`
 
 Phase 7 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). On Medium
 / Expanded, bottom sheets and snackbars are capped at 560dp and centred in the content area
@@ -2303,6 +2303,25 @@ top-aligns and scrolls when the keyboard is up. Depends on #139.
   it top-aligns, applies `imePadding()`, and brings the focused field + Sign in into view.
 - Tests: sheet and snackbar width/centre at `w933dp` and full width at `w475dp`;
   `LoginScreenTest` for the 440dp column and Sign in above a forced IME inset.
+
+**Implementation note:** `FeedBottomSheet` wraps its sheet column in a Box inset by
+`LocalContentStartInset` and, off Compact, caps it at `OverlayMaxWidth` (560dp); the scrim
+stays on the outer full-window Box. The `Dialog` inherits the parent composition's locals, which
+`FeedBottomSheetLayoutTest` confirms. Snackbars: `AdaptiveShellContent` owns one
+`SnackbarHostState`, provides it as `LocalShellSnackbarHostState` in rail mode only and draws
+the host over the content area (560dp max, centred right of the rail, 16dp above the
+navigation-bar inset; last in the content Box, so it spans list + reader panes and sits over the Compact / Medium reader overlay). `FeedScreen` /
+`SubscriptionsScreen` post to it when present and keep their own in-screen host otherwise
+(Compact stays 16dp above the tab bar; standalone screen tests unchanged), so #140's 360dp
+list pane needs no special casing. `FeedSnackbarVisuals` and a shared `FeedSnackbarHost` moved
+into `FeedSnackbar.kt` so the shell host draws the same toned `FeedSnackbar`; on Medium /
+Expanded Subscriptions' snackbar therefore uses `FeedSnackbar` too (it used the stock Material
+snackbar). The mark-all-read confirm sheet sits outside the shell's content subtree, so
+`MainTabShell` re-provides the rail inset around it. `LoginScreen` is a `Box` (`systemBarsPadding`
++ `imePadding`) holding a 440dp-capped scrolling column that centres both ways off Compact
+unless the IME is up; while it is up a `BringIntoViewRequester` scrolls Sign in and the focused
+field above the keyboard. Visual comparison (`login-inner`, sheets on the inner screen) is
+pending on a device.
 
 ---
 

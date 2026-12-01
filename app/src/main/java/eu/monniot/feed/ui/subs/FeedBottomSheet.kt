@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,10 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import eu.monniot.feed.ui.shell.LocalContentStartInset
+import eu.monniot.feed.ui.shell.LocalWindowLayout
+import eu.monniot.feed.ui.shell.OverlayMaxWidth
+import eu.monniot.feed.ui.shell.WindowLayout
 import eu.monniot.feed.ui.theme.ButtonSize
 import eu.monniot.feed.ui.theme.IbmPlexSans
 import eu.monniot.feed.ui.theme.LocalFeedColors
@@ -117,126 +122,138 @@ internal fun FeedBottomSheet(
             // (sized to the live navigationBars inset) is new, appended after
             // the padded content so the background is visible behind the bar
             // instead of leaving a scrim-colored gap above it.
-            Column(
+            // Medium / Expanded (#143): the sheet is capped at 560dp and centred on the content
+            // area right of the rail — this Box is inset by the rail width, the scrim behind it
+            // is not, so the scrim still covers the whole window, rail included. Compact (and
+            // any layout with no rail inset) keeps the full-width sheet.
+            val capWidth = LocalWindowLayout.current != WindowLayout.Compact
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = {}, // absorb taps so they don't fall through to the scrim
-                    )
-                    .background(colors.bg, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                    .border(1.dp, colors.borderStrong, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                    .testTag("sheet$testTagSuffix"),
+                    .fillMaxSize()
+                    .padding(start = LocalContentStartInset.current),
+                contentAlignment = Alignment.BottomCenter,
             ) {
                 Column(
                     modifier = Modifier
+                        .then(if (capWidth) Modifier.widthIn(max = OverlayMaxWidth) else Modifier)
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .padding(top = 10.dp, bottom = 30.dp),
+                        .heightIn(max = maxSheetHeight)
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = {}, // absorb taps so they don't fall through to the scrim
+                        )
+                        .background(colors.bg, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                        .testTag("sheet$testTagSuffix"),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .size(width = 36.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(colors.border),
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = title,
-                        fontFamily = SourceSerif4,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = (-0.015).em,
-                        color = colors.ink,
-                        modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp),
-                    )
-                    // Only the content slot scrolls (title and button row stay
-                    // pinned) — weight(fill = false) lets it shrink to its own
-                    // size when short, but caps it at the remaining space (and
-                    // makes it scrollable) when the radio list is long.
-                    //
-                    // This testTag is distinct from the outer "sheet$testTagSuffix"
-                    // on purpose: that outer node's .clickable() merges descendant
-                    // semantics upward, which gives performScrollToNode inaccurate
-                    // viewport bounds. Tests that need to scroll within a sheet's
-                    // content (e.g. a long category list) must target this tag,
-                    // with useUnmergedTree = true, instead of the outer sheet tag.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .testTag("sheet_content$testTagSuffix"),
+                            .padding(top = 10.dp, bottom = 30.dp),
                     ) {
-                        content()
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    // Same ButtonSize.Medium tier (40dp min height) as every other
-                    // dialog-action pair in the app (Rename/Delete/OK/Cancel) — see
-                    // the ButtonSize note on the old AddFeedDialog this replaced.
-                    val dialogActionTokens = ButtonSize.Medium.tokens()
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 4.dp),
-                    ) {
-                        Text(
-                            text = secondaryLabel,
-                            fontFamily = IbmPlexSans,
-                            fontSize = dialogActionTokens.fontSize,
-                            lineHeight = dialogActionTokens.fontSize * 1.2f,
-                            color = if (secondaryEnabled) colors.ink2 else colors.ink2.copy(alpha = 0.4f),
-                            textAlign = TextAlign.Center,
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = dialogActionTokens.minHeight)
-                                .border(1.dp, colors.border, RoundedCornerShape(4.dp))
-                                .background(colors.panel, RoundedCornerShape(4.dp))
-                                .clickable(enabled = secondaryEnabled, onClick = onDismiss)
-                                .padding(dialogActionTokens.contentPadding)
-                                .wrapContentHeight(Alignment.CenterVertically)
-                                .testTag(secondaryTestTag),
+                                .align(Alignment.CenterHorizontally)
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(colors.border),
                         )
-                        if (primaryLabel != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = title,
+                            fontFamily = SourceSerif4,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = (-0.015).em,
+                            color = colors.ink,
+                            modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp),
+                        )
+                        // Only the content slot scrolls (title and button row stay
+                        // pinned) — weight(fill = false) lets it shrink to its own
+                        // size when short, but caps it at the remaining space (and
+                        // makes it scrollable) when the radio list is long.
+                        //
+                        // This testTag is distinct from the outer "sheet$testTagSuffix"
+                        // on purpose: that outer node's .clickable() merges descendant
+                        // semantics upward, which gives performScrollToNode inaccurate
+                        // viewport bounds. Tests that need to scroll within a sheet's
+                        // content (e.g. a long category list) must target this tag,
+                        // with useUnmergedTree = true, instead of the outer sheet tag.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                                .testTag("sheet_content$testTagSuffix"),
+                        ) {
+                            content()
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        // Same ButtonSize.Medium tier (40dp min height) as every other
+                        // dialog-action pair in the app (Rename/Delete/OK/Cancel) — see
+                        // the ButtonSize note on the old AddFeedDialog this replaced.
+                        val dialogActionTokens = ButtonSize.Medium.tokens()
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 4.dp),
+                        ) {
                             Text(
-                                text = primaryLabel,
+                                text = secondaryLabel,
                                 fontFamily = IbmPlexSans,
                                 fontSize = dialogActionTokens.fontSize,
                                 lineHeight = dialogActionTokens.fontSize * 1.2f,
-                                color = if (primaryDanger) colors.danger else colors.panel,
+                                color = if (secondaryEnabled) colors.ink2 else colors.ink2.copy(alpha = 0.4f),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = dialogActionTokens.minHeight)
-                                    .then(
-                                        if (primaryDanger) {
-                                            Modifier
-                                                .border(1.dp, colors.danger, RoundedCornerShape(4.dp))
-                                                .background(colors.panel, RoundedCornerShape(4.dp))
-                                        } else {
-                                            Modifier.background(
-                                                if (primaryEnabled) colors.ink else colors.ink.copy(alpha = 0.4f),
-                                                RoundedCornerShape(4.dp),
-                                            )
-                                        },
-                                    )
-                                    .clickable(enabled = primaryEnabled, onClick = onPrimaryClick)
+                                    .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                                    .background(colors.panel, RoundedCornerShape(4.dp))
+                                    .clickable(enabled = secondaryEnabled, onClick = onDismiss)
                                     .padding(dialogActionTokens.contentPadding)
                                     .wrapContentHeight(Alignment.CenterVertically)
-                                    .testTag(primaryTestTag),
+                                    .testTag(secondaryTestTag),
                             )
+                            if (primaryLabel != null) {
+                                Text(
+                                    text = primaryLabel,
+                                    fontFamily = IbmPlexSans,
+                                    fontSize = dialogActionTokens.fontSize,
+                                    lineHeight = dialogActionTokens.fontSize * 1.2f,
+                                    color = if (primaryDanger) colors.danger else colors.panel,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = dialogActionTokens.minHeight)
+                                        .then(
+                                            if (primaryDanger) {
+                                                Modifier
+                                                    .border(1.dp, colors.danger, RoundedCornerShape(4.dp))
+                                                    .background(colors.panel, RoundedCornerShape(4.dp))
+                                            } else {
+                                                Modifier.background(
+                                                    if (primaryEnabled) colors.ink else colors.ink.copy(alpha = 0.4f),
+                                                    RoundedCornerShape(4.dp),
+                                                )
+                                            },
+                                        )
+                                        .clickable(enabled = primaryEnabled, onClick = onPrimaryClick)
+                                        .padding(dialogActionTokens.contentPadding)
+                                        .wrapContentHeight(Alignment.CenterVertically)
+                                        .testTag(primaryTestTag),
+                                )
+                            }
                         }
                     }
+                    // Spacer matching the live navigationBars inset — appended
+                    // after the padded content (not inside it), so it extends the
+                    // outer Column's background/border down behind the system
+                    // gesture nav bar without moving the grab handle, title,
+                    // content, or button row from their existing correct position.
+                    Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                 }
-                // Spacer matching the live navigationBars inset — appended
-                // after the padded content (not inside it), so it extends the
-                // outer Column's background/border down behind the system
-                // gesture nav bar without moving the grab handle, title,
-                // content, or button row from their existing correct position.
-                Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
     }
