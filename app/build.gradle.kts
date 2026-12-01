@@ -40,8 +40,10 @@ android {
         applicationId = "eu.monniot.feed"
         minSdk = 36
         targetSdk = 36
-        versionCode = 1
         versionName = rootProject.extra["clientVersion"] as String
+        // Derived from versionName (buildSrc/src/main/kotlin/VersionCode.kt) so it
+        // increases with every release — required for in-place APK updates.
+        versionCode = versionCodeFor(versionName!!)
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         

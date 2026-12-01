@@ -13,6 +13,7 @@
 /shared/build
 /app/build
 /web/build
+/buildSrc/build
 /captures
 .externalNativeBuild
 .cxx
