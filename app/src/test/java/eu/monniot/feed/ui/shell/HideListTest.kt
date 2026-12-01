@@ -32,6 +32,7 @@ import eu.monniot.feed.ui.feed.FeedScreenContent
 import eu.monniot.feed.ui.reader.READER_BACK_TAG
 import eu.monniot.feed.ui.reader.READER_EMPTY_PANE_TAG
 import eu.monniot.feed.ui.reader.READER_TEXT_COLUMN_TAG
+import eu.monniot.feed.ui.reader.READER_TOGGLE_LIST_SHOW_ICON_TAG
 import eu.monniot.feed.ui.reader.READER_TOGGLE_LIST_TAG
 import eu.monniot.feed.ui.reader.ReaderScreen
 import eu.monniot.feed.ui.theme.FeedTheme
@@ -187,7 +188,7 @@ class HideListTest {
 
     // -----------------------------------------------------------------------
 
-    /** `⇤` hides the list; the reader fills everything right of the rail with its 600dp column centred. */
+    /** The left chevron hides the list; the reader fills everything right of the rail with its 600dp column centred. */
     @Test
     @Config(qualifiers = "w933dp-h704dp-land")
     fun hide_removesTheListAndTheReaderFillsTheAreaRightOfTheRail() {
@@ -216,7 +217,7 @@ class HideListTest {
         // Same article, same reader; the button now offers to bring the list back.
         composeTestRule.onNode(inReaderPane("Article 2")).assertIsDisplayed()
         toggle().assertContentDescriptionEquals("Show list")
-        toggle().assert(hasText("⇥"))
+        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_SHOW_ICON_TAG, useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** NAV-6: a rail round trip keeps the list hidden and the button still reads "Show list". */
@@ -243,7 +244,7 @@ class HideListTest {
         assertEquals(76f, bounds(READER_PANE_TAG).left.value, 0.5f)
     }
 
-    /** `⇥` restores the list at the same scroll position with the open row still highlighted. */
+    /** The right chevron restores the list at the same scroll position with the open row still highlighted. */
     @Test
     @Config(qualifiers = "w933dp-h704dp-land")
     fun show_restoresTheListAtTheSameScrollPositionWithTheOpenRowHighlighted() {
@@ -255,13 +256,13 @@ class HideListTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(ARTICLE_OPEN_BAR_TAG_PREFIX + "27").assertExists()
 
-        clickToggle() // ⇤
+        clickToggle() // left chevron (hide)
         assertListGone()
         // Hiding must not have disposed the list: the same rows are still composed.
         composeTestRule.onNode(inList("Article 27")).assertExists()
         composeTestRule.onNode(inList("Article 1")).assertDoesNotExist()
 
-        clickToggle() // ⇥
+        clickToggle() // right chevron (show)
 
         composeTestRule.onNode(inList("Article 26")).assertIsDisplayed()
         composeTestRule.onNode(inList("Article 1")).assertDoesNotExist()
@@ -295,7 +296,7 @@ class HideListTest {
         composeTestRule.onNode(inReaderPane("Article 27")).assertIsDisplayed()
     }
 
-    /** No selection: no `⇤`, and the list is always shown, even if the flag is set. */
+    /** No selection: no toggle, and the list is always shown, even if the flag is set. */
     @Test
     @Config(qualifiers = "w933dp-h704dp-land")
     fun nothingSelected_hasNoToggle_andTheListIsAlwaysShown() {

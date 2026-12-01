@@ -844,7 +844,7 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  * @param listHidden NAV-6: the user asked to hide the list beside the reader. Only effective in
  *   [WindowLayout.Expanded] on Unread / All with an article open; ignored (not cleared) otherwise.
  *   While effective the list is still composed, so its scroll position is kept.
- * @param onListHiddenChange `⇤` / `⇥` / system back changed [listHidden].
+ * @param onListHiddenChange the hide / show-list chevron or system back changed [listHidden].
  * @param content the inner tab host.
  */
 @Composable

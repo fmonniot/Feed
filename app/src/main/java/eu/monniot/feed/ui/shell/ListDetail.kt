@@ -61,7 +61,7 @@ fun ReportBigMidPaneState(active: Boolean) {
 
 /**
  * NAV-6: the hide-list toggle the shell hands to the side-by-side reader (null for the other
- * variants, which have no list beside them). [listHidden] flips the button to `⇥` / "Show list".
+ * variants, which have no list beside them). [listHidden] flips the button to a right chevron / "Show list".
  */
 internal class ReaderListToggle(val listHidden: Boolean, val onToggle: () -> Unit)
 
