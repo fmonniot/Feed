@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +43,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,7 +107,7 @@ internal sealed class TabDestination(
     data object Settings : TabDestination("settings", "Settings", Icons.Default.Settings)
 }
 
-private val tabDestinations = listOf(
+internal val tabDestinations = listOf(
     TabDestination.Unread,
     TabDestination.All,
     TabDestination.Feeds,
@@ -771,11 +775,13 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  * [layout] decides how to draw it, so a fold renders the same state differently instead
  * of translating a back stack:
  *
- * - [WindowLayout.Compact]: the reader is drawn full-screen over the shell, tab bar hidden.
- * - [WindowLayout.Medium] / [WindowLayout.Expanded]: not designed here yet. #139 adds the
- *   navigation rail and #140 the list-detail panes. Until then they draw the reader
- *   exactly like Compact. The `when (layout)` below is the branch point those tickets
- *   replace.
+ * - [WindowLayout.Compact]: bottom [FeedTabBar]; the reader is drawn full-screen over the
+ *   shell, tab bar hidden.
+ * - [WindowLayout.Medium] / [WindowLayout.Expanded]: the [FeedNavRail] replaces the tab bar
+ *   (#139) and never hides; Feeds / Settings are held to a 640dp [CenteredColumnPane]. The
+ *   reader is still interim: it covers the content area to the right of the rail (a rail tap
+ *   closes it). #140 replaces that with list-detail panes at the `readerCoversShell`
+ *   `when (layout)` below, which is the branch point.
  *
  * The tab content ([content], the inner tab `NavHost`) is composed at the same position
  * whether or not a reader is showing, so list scroll positions and tab back stacks
@@ -784,7 +790,7 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  *
  * @param currentRoute route of the selected tab ([TabDestination.route]).
  * @param selectedArticle the open article, or null when no reader is showing.
- * @param onTabSelected a tab-bar item was tapped.
+ * @param onTabSelected a tab-bar / rail item was tapped.
  * @param onCloseArticle clear the selection (system back while a reader is showing).
  * @param topBar the per-tab header.
  * @param reader draws the reader for the given article; must fill its constraints.
@@ -802,51 +808,96 @@ internal fun AdaptiveShellContent(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalFeedColors.current
+    // Medium / Expanded swap the bottom tab bar for the left rail (it never hides).
+    val railMode = layout != WindowLayout.Compact
     val readerCoversShell = when (layout) {
-        // #139 (rail) / #140 (list-detail panes) replace the Medium and Expanded branches.
+        // #140 (list-detail panes) replaces the Medium and Expanded branches: until then the
+        // reader covers the content area (right of the rail in rail mode).
         WindowLayout.Compact,
         WindowLayout.Medium,
         WindowLayout.Expanded -> selectedArticle != null
     }
+    // Feeds / Settings never split: one centred reading-width column beside the rail.
+    val centredTab = currentRoute == TabDestination.Feeds.route ||
+        currentRoute == TabDestination.Settings.route
 
     // Back closes the reader first. The reader registers the same handler for itself
     // (so it also works standalone); this one keeps the shell correct for any `reader` slot.
     BackHandler(enabled = readerCoversShell, onBack = onCloseArticle)
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = topBar,
-            bottomBar = {
-                // Hidden while the reader covers the shell: the reader owns the whole screen.
-                if (!readerCoversShell) {
-                    FeedTabBar(
-                        currentRoute = currentRoute,
-                        onNavigate = onTabSelected,
-                    )
-                }
-            },
-            contentWindowInsets = WindowInsets(0),
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                content()
-            }
+    // The composition parent chain from here to `content()` is identical in every layout
+    // (Row > Box > CenteredColumnPane > Scaffold > Box): only the chrome beside it (rail /
+    // tab bar) and modifiers change, so state keyed by composition position (the inner
+    // NavHost's saved state after a fold) is restored, not reset.
+    Row(modifier = Modifier.fillMaxSize()) {
+        if (railMode) {
+            FeedNavRail(
+                currentRoute = currentRoute,
+                onNavigate = { route ->
+                    // While the reader covers the content area a tab switch would happen
+                    // invisibly underneath it, so a rail tap closes the reader first
+                    // (VISUAL_SPEC Medium: "tapping a rail destination while a reader is open
+                    // closes it"). #140 refines this for Expanded, where the selection
+                    // survives tab switches.
+                    if (readerCoversShell) onCloseArticle()
+                    onTabSelected(route)
+                },
+            )
         }
-
-        if (readerCoversShell && selectedArticle != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.bg)
-                    // Swallow touches so non-interactive reader areas don't fall through
-                    // to the list composed underneath.
-                    .pointerInput(Unit) {}
-                    .testTag(READER_OVERLAY_TAG),
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            CompositionLocalProvider(
+                LocalContentStartInset provides if (railMode) NavRailWidth else 0.dp,
             ) {
-                reader(selectedArticle)
+                CenteredColumnPane(enabled = railMode && centredTab) {
+                    Scaffold(
+                        topBar = topBar,
+                        bottomBar = {
+                            // Compact only; hidden while the reader covers the shell (the
+                            // reader owns the whole screen). Rail mode has no bottom bar.
+                            if (!railMode && !readerCoversShell) {
+                                FeedTabBar(
+                                    currentRoute = currentRoute,
+                                    onNavigate = onTabSelected,
+                                )
+                            }
+                        },
+                        contentWindowInsets = WindowInsets(0),
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                // Compact: the tab bar (inside innerPadding) already clears
+                                // the navigation bar. In rail mode nothing else does, so the
+                                // scroll areas (Unread / All / Feeds / Settings) get the
+                                // bottom inset here; applied only in rail mode so it is never
+                                // counted twice.
+                                .then(
+                                    if (railMode) {
+                                        Modifier.windowInsetsPadding(
+                                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                                        )
+                                    } else Modifier,
+                                ),
+                        ) {
+                            content()
+                        }
+                    }
+                }
+
+                if (readerCoversShell && selectedArticle != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(colors.bg)
+                            // Swallow touches so non-interactive reader areas don't fall through
+                            // to the list composed underneath.
+                            .pointerInput(Unit) {}
+                            .testTag(READER_OVERLAY_TAG),
+                    ) {
+                        reader(selectedArticle)
+                    }
+                }
             }
         }
     }
@@ -868,7 +919,6 @@ internal fun FeedTabBar(
     onNavigate: (String) -> Unit,
 ) {
     val colors = LocalFeedColors.current
-    val typography = LocalFeedTypography.current
     val borderColor = colors.border
     val barBackground = colors.panel.copy(alpha = 0.94f)
 
@@ -888,33 +938,10 @@ internal fun FeedTabBar(
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         tabDestinations.forEach { destination ->
-            val selected = currentRoute == destination.route
-            val contentColor = if (selected) colors.accent else colors.ink3
-
-            NavigationBarItem(
-                selected = selected,
+            NavDestinationItem(
+                destination = destination,
+                selected = currentRoute == destination.route,
                 onClick = { onNavigate(destination.route) },
-                icon = {
-                    Icon(
-                        imageVector = destination.icon,
-                        contentDescription = destination.label,
-                        tint = contentColor,
-                    )
-                },
-                label = {
-                    Text(
-                        text = destination.label,
-                        style = typography.navItem,
-                        color = contentColor,
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = colors.accent,
-                    selectedTextColor = colors.accent,
-                    unselectedIconColor = colors.ink3,
-                    unselectedTextColor = colors.ink3,
-                    indicatorColor = colors.accentSoft,
-                ),
             )
         }
     }

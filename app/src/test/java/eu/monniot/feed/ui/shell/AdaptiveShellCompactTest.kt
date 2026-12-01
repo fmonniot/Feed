@@ -205,11 +205,12 @@ class AdaptiveShellCompactTest {
     }
 
     /**
-     * Until #139 (rail) and #140 (list-detail) land, Medium and Expanded draw the reader the
-     * same way as Compact. Pins the interim behaviour so those tickets change it on purpose.
+     * Until #140 (list-detail) lands, Medium and Expanded cover the content area with the
+     * reader (the rail, added by #139, stays visible beside it; see AdaptiveShellRailTest).
+     * Pins the interim behaviour so that ticket changes it on purpose.
      */
     @Test
-    fun medium_currentlyDrawsTheReaderLikeCompact() {
+    fun medium_currentlyCoversTheContentAreaWithTheReader() {
         setShell(layout = WindowLayout.Medium, initialSelection = articles[2])
 
         composeTestRule.onNodeWithTag(READER_OVERLAY_TAG).assertIsDisplayed()
@@ -217,7 +218,7 @@ class AdaptiveShellCompactTest {
     }
 
     @Test
-    fun expanded_currentlyDrawsTheReaderLikeCompact() {
+    fun expanded_currentlyCoversTheContentAreaWithTheReader() {
         setShell(layout = WindowLayout.Expanded, initialSelection = articles[2])
 
         composeTestRule.onNodeWithTag(READER_OVERLAY_TAG).assertIsDisplayed()
