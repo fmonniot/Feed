@@ -127,6 +127,10 @@ open class FakeFeedRepository(
         }
     }
 
+    /** Resolves by id over the full [itemsFlow], independent of any page window or filter. */
+    override fun observeArticle(id: Int): Flow<ArticleItem?> =
+        itemsFlow.map { items -> items.firstOrNull { it.id == id.toString() } }
+
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> =
         itemsFlow.map { items ->
             when (filter) {

@@ -1,6 +1,7 @@
 package eu.monniot.feed.web.ui
 
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.flow.flowOf
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.FeedRepository
 import eu.monniot.feed.shared.FeedViewModel
@@ -87,6 +88,7 @@ private class ForceFetchFakeFeedRepository(
     override fun observePage(filter: ArticleFilter, window: IntRange): Flow<List<ArticleItem>> = itemsFlow
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> = MutableStateFlow(0)
     override fun observeTotalCount(): Flow<Int> = MutableStateFlow(0)
+    override fun observeArticle(id: Int): Flow<ArticleItem?> = flowOf(null)
     override fun observeCount(filter: ArticleFilter): Flow<Int> = MutableStateFlow(0)
 
     override suspend fun refresh() { refreshCallCount++ }

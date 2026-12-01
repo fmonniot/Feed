@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -402,8 +404,8 @@ fun ReaderScreen(
     val uriHandler = LocalUriHandler.current
     val openExternally: (String) -> Unit = onOpenExternally ?: { url -> uriHandler.openUri(url) }
 
-    // Pop the navigation entry on the system back gesture/button too, not just
-    // the top-bar back tap, so the selection-clearing in onBack always runs.
+    // Handle the system back gesture/button too, not just the top-bar back tap, so
+    // the selection-clearing in onBack always runs.
     BackHandler(onBack = onBack)
 
     // Font-size cycling: 14 → 18 → 22 → 14 …
@@ -597,6 +599,10 @@ fun ReaderScreen(
                     )
                 }
             }
+
+            // The reader is drawn full-screen over the shell with no tab bar below it, so
+            // nothing else clears the navigation bar: end the scroll content above it.
+            Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }

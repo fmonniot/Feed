@@ -1,6 +1,7 @@
 package eu.monniot.feed.web.ui.feed
 
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.flow.flowOf
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.FeedRepository
 import eu.monniot.feed.shared.FeedViewModel
@@ -74,6 +75,7 @@ private class ServerUnreachableAlwaysFailingRepository : FeedRepository {
         MutableStateFlow(emptyList())
     override fun observeUnreadCount(filter: ArticleFilter): Flow<Int> = MutableStateFlow(0)
     override fun observeTotalCount(): Flow<Int> = MutableStateFlow(0)
+    override fun observeArticle(id: Int): Flow<ArticleItem?> = flowOf(null)
     override fun observeCount(filter: ArticleFilter): Flow<Int> = MutableStateFlow(0)
     override suspend fun refresh() { throw RuntimeException("simulated unreachable server") }
     override suspend fun refreshUpstream(): RefreshResult = RefreshResult.Success(0)

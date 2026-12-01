@@ -71,6 +71,13 @@ interface FeedRepository {
     fun observePage(filter: ArticleFilter, window: IntRange): Flow<List<ArticleItem>>
 
     /**
+     * Observe a single article by [id] mapped to [ArticleItem], independent of any
+     * [observePage] window or filter. Emits `null` when the article is not in the
+     * local mirror. Backs [FeedViewModel.selectedArticle] (the open reader).
+     */
+    fun observeArticle(id: Int): Flow<ArticleItem?>
+
+    /**
      * Observe the count of unread articles matching [filter].
      *
      * This is a SQL `COUNT` — rows are never materialized. The count reflects

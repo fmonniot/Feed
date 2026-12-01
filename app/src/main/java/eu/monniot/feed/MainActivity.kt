@@ -49,7 +49,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import eu.monniot.feed.ui.login.LoginScreen
 import eu.monniot.feed.ui.inspector.RawResponseInspectorScreen
-import eu.monniot.feed.ui.reader.ReaderScreen
 import eu.monniot.feed.ui.shell.MainTabShell
 import eu.monniot.feed.ui.shell.ProvideWindowLayout
 import eu.monniot.feed.ui.theme.FeedTheme
@@ -137,48 +136,18 @@ class MainActivity : ComponentActivity() {
                                 onServerUrlErrorDismiss = { viewModel.clearServerUrlError() },
                             )
                         }
-                        // "main" hosts the tabbed shell (Today / Feeds / Settings).
-                        // "login" stays outside — the tab bar is only visible inside
-                        // this destination.
+                        // "main" hosts the tabbed shell (Today / Feeds / Settings) and the
+                        // article reader: an open article is VM state (selectedArticle),
+                        // drawn by the shell itself, not a route. "login" stays outside —
+                        // the tab bar is only visible inside this destination.
                         composable("main") {
                             MainTabShell(
-                                outerNavController = navController,
                                 viewModel = viewModel,
                                 onViewRawResponse = { feedId ->
                                     viewModel.loadParseError(feedId)
                                     navController.navigate("parse-error/$feedId")
                                 },
                             )
-                        }
-                        // Article reader — pushed on top of the shell so the tab bar hides.
-                        // Uses articleId to look up the full ArticleItem from ViewModel state.
-                        composable(
-                            "reader/{articleId}",
-                            arguments = listOf(
-                                navArgument("articleId") { type = NavType.StringType }
-                            )
-                        ) { backStackEntry ->
-                            val articleId = backStackEntry.arguments?.getString("articleId") ?: ""
-                            val articleItems by viewModel.articleItems.collectAsStateWithLifecycle()
-                            val prefs by viewModel.prefs.collectAsStateWithLifecycle()
-                            val article = articleItems?.firstOrNull { it.id == articleId }
-                            if (article != null) {
-                                ReaderScreen(
-                                    article = article,
-                                    fontSize = prefs.fontSize,
-                                    onBack = {
-                                        // Pop first, then clear the selection. Clearing
-                                        // recomputes the UnreadOnly filter and drops the
-                                        // just-read article from articleItems, which would
-                                        // null out this route's `article` lookup; popping
-                                        // first keeps the reader on screen if a pop/exit
-                                        // transition is ever added to this route.
-                                        navController.popBackStack()
-                                        viewModel.selectArticle(null)
-                                    },
-                                    onMarkAsUnread = { viewModel.markAsUnread(articleId) },
-                                )
-                            }
                         }
                         // ERR-8 raw-response inspector — pushed on top of the shell so the tab bar hides.
                         composable(

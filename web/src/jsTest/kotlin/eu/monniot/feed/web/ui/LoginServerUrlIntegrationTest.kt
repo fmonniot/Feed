@@ -1,6 +1,9 @@
 package eu.monniot.feed.web.ui
 
 import com.russhwolf.settings.Settings
+import eu.monniot.feed.shared.ArticleItem
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.Flow
 import eu.monniot.feed.shared.FeedRepository
 import eu.monniot.feed.shared.sync.ArticleFilter
 import eu.monniot.feed.shared.FeedViewModel
@@ -73,6 +76,7 @@ private class StubFeedRepository : FeedRepository {
     override fun observePage(filter: ArticleFilter, window: IntRange) = MutableStateFlow(emptyList<eu.monniot.feed.shared.ArticleItem>())
     override fun observeUnreadCount(filter: ArticleFilter) = MutableStateFlow(0)
     override fun observeTotalCount() = MutableStateFlow(0)
+    override fun observeArticle(id: Int): Flow<ArticleItem?> = flowOf(null)
     override fun observeCount(filter: ArticleFilter) = MutableStateFlow(0)
     override suspend fun refresh() {}
     override suspend fun refreshUpstream(): RefreshResult = RefreshResult.Success(0)

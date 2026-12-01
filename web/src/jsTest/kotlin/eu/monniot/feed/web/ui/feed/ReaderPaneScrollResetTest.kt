@@ -1,6 +1,7 @@
 package eu.monniot.feed.web.ui.feed
 
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.flow.flowOf
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.FeedRepository
 import eu.monniot.feed.shared.FeedViewModel
@@ -90,6 +91,7 @@ private class ScrollResetFakeFeedRepository(
 
     override fun observeTotalCount(): Flow<Int> = itemsFlow.map { it.size }
 
+    override fun observeArticle(id: Int): Flow<ArticleItem?> = flowOf(null)
     override fun observeCount(filter: ArticleFilter): Flow<Int> =
         itemsFlow.map { items -> items.size }
 

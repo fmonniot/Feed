@@ -81,6 +81,17 @@ interface ArticleStore {
     fun observePage(filter: ArticleFilter, window: IntRange): Flow<List<Article>>
 
     /**
+     * Observe a single article by [id], independent of any [observePage] window or
+     * filter. Emits `null` when no such article is in the mirror (never synced, or
+     * removed by a tombstone / [clear]) and re-emits when the row changes (e.g. its
+     * read state flips).
+     *
+     * Backs the reader: the open article must stay resolvable after a tab switch or
+     * a fold, when the current page window may not contain it.
+     */
+    fun observeArticle(id: Int): Flow<Article?>
+
+    /**
      * Observe the count of unread articles matching [filter].
      *
      * This is a `SELECT COUNT(*)` — rows are never materialized. The count

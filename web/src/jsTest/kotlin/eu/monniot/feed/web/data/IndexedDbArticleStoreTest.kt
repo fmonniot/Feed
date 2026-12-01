@@ -6,6 +6,7 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.promise
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.runTest
@@ -637,6 +638,80 @@ class IndexedDbArticleStoreTest {
 
         store.deleteByIds(listOf(1L))
         assertEquals(2, store.observeTotalCount().first())
+        store.close()
+    }
+
+    // -----------------------------------------------------------------------
+    // observeArticle — by-id observation, independent of any page window (#138)
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun observeArticleEmitsThePresentArticle() = runTest {
+        val store = createStore()
+        store.upsert(listOf(article(1, feedId = 10), article(2, feedId = 20, title = "Second")))
+
+        val found = store.observeArticle(2).first()
+        assertEquals(2, found?.id)
+        assertEquals("Second", found?.title)
+        assertEquals(20, found?.feed_id)
+        store.close()
+    }
+
+    @Test
+    fun observeArticleEmitsNullForAMissingId() = runTest {
+        val store = createStore()
+        store.upsert(listOf(article(1)))
+
+        assertEquals(null, store.observeArticle(404).first())
+        store.close()
+    }
+
+    @Test
+    fun observeArticleResolvesAnArticleBeyondAnyPageWindow() = runTest {
+        val store = createStore()
+        // Oldest article sorts last; a 2-row window cannot contain it.
+        store.upsert(listOf(article(1, published = 100L), article(2, published = 200L), article(3, published = 300L)))
+
+        assertEquals(listOf(3, 2), store.observePage(ArticleFilter.All, 0..1).first().map { it.id })
+        assertEquals(1, store.observeArticle(1).first()?.id)
+        store.close()
+    }
+
+    @Test
+    fun observeArticleReflectsReadStateAndDeletion() = runTest {
+        val store = createStore()
+        store.upsert(listOf(article(1, isRead = false)))
+        assertEquals(false, store.observeArticle(1).first()?.is_read)
+
+        store.markRead(1, true)
+        assertEquals(true, store.observeArticle(1).first()?.is_read)
+
+        store.deleteByIds(listOf(1L))
+        assertEquals(null, store.observeArticle(1).first())
+        store.close()
+    }
+
+    /**
+     * A live collector must be re-notified when the row changes — the reader relies on
+     * this to flip its read state without being re-subscribed. Runs on the real
+     * dispatcher (see [withTransactionObservesCompletionWhenTxCommitsMidBlock]).
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    @Test
+    fun observeArticleReEmitsWhenTheRowChanges() = GlobalScope.promise {
+        val store = createStore()
+        store.upsert(listOf(article(1, isRead = false)))
+
+        val emissions = mutableListOf<Boolean?>()
+        val collector = launch { store.observeArticle(1).collect { emissions += it?.is_read } }
+        withTimeoutOrNull(4000) { while (emissions.isEmpty()) delay(10) }
+        assertEquals(listOf<Boolean?>(false), emissions, "initial emission is the unread article")
+
+        store.markRead(1, true)
+        withTimeoutOrNull(4000) { while (emissions.size < 2) delay(10) }
+        collector.cancel()
+
+        assertEquals(listOf<Boolean?>(false, true), emissions, "a read-state change re-emits")
         store.close()
     }
 
