@@ -2,7 +2,7 @@
 
 > **Session order lives here.** [TICKETS.md](TICKETS.md) and [BUGS.md](BUGS.md) are flat, ID-ordered backlogs with no priority encoded — this file is the sole source of what to work on next.
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-01
 
 ---
 
@@ -51,6 +51,7 @@
 **Android UX follow-ups (issue #161)** _(#134 done)_
 - **#118** — Feeds screen error summary bar takes too much space · android
 - **#120** — Open article links in an in-app browser instead of an external app · android
+- **#147** — Cancel an in-flight sign-in (stuck spinner when the server times out) · android + shared
 
 **Reading experience**
 - **#146** — Reader typography pass: justification without hyphenation, measure, spacing _(design first; umbrella)_ · android

@@ -2425,6 +2425,20 @@ The reader is good but not great; it needs a design pass on typography before mo
 
 ---
 
+### #147 — Android: let the user cancel an in-flight sign-in `[ ]`
+
+Once Sign in is tapped on mobile the button is disabled and a spinner shows until the request returns. `FeedViewModel.login()` ([FeedViewModel.kt:1101](shared/src/commonMain/kotlin/eu/monniot/feed/shared/FeedViewModel.kt)) has no way out of that state, and the default server often times out, so the user is stuck waiting on a spinner with no cancel. Offer a Cancel affordance while the login request is pending that aborts the request and returns the login form to its idle state.
+
+**Acceptance criteria**
+- While `UiState.Loading` is set by a login attempt, the login screen shows a Cancel action next to (or replacing) the disabled Sign in button, with a test tag in [LoginScreen.kt](app/src/main/java/eu/monniot/feed/ui/login/LoginScreen.kt).
+- Tapping Cancel cancels the `login()` coroutine job, leaves the session unchanged (no `setLoggedIn(true)`, no `setUsername`), clears the loading state, and restores the form with the entered credentials intact. No "Invalid username or password" or "Cannot reach server" error is shown for a user-initiated cancel.
+- A late response after cancel is ignored (the job is cancelled before `sessionManager` is touched).
+- Tests: a `FeedViewModelLoginCancelTest` in `shared/src/commonTest` (fake `AuthApi` that suspends) asserts that cancel resets state and leaves the session logged out; a Robolectric test in `app/src/test` asserts the Cancel control appears only while loading and fires the callback. `./gradlew :shared:allTests :app:testDebugUnitTest` green. Manual check on a device against an unreachable server (the emulator reaches the default server, so the timeout path needs a slow or blackholed host).
+
+**Related:** #120 (in-app browser), BUG-7 (login flow), #129 (post-login refresh).
+
+---
+
 ## To be fleshed out at a later point
 
 - server/config.example.toml isn't fully up to date (missing database group for example)
