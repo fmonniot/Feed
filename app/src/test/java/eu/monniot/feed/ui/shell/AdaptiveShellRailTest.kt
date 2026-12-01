@@ -18,6 +18,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasAnyAncestor
@@ -293,6 +298,85 @@ class AdaptiveShellRailTest {
         assertTrue("destinations stack top to bottom", tops.zipWithNext().all { (a, b) -> a.bottom <= b.top + 0.5.dp })
         val groupCentre = (tops.first().top.value + tops.last().bottom.value) / 2f
         assertEquals("destinations centred between the rail paddings", 704f / 2f, groupCentre, 1f)
+    }
+
+    // -----------------------------------------------------------------------
+    // Rail item geometry (story board `FoldRail`: lighter than the tab bar's Material item)
+    // -----------------------------------------------------------------------
+
+    private fun railLabelStyle(label: String): androidx.compose.ui.text.TextStyle {
+        val node = composeTestRule.onNode(hasText(label) and hasAnyAncestor(hasTestTag(NAV_RAIL_TAG)), useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!(results)
+        return results.single().layoutInput.style
+    }
+
+    /**
+     * Each destination is 8 + 26 (pill: 4 + 18dp glyph + 4) + 3 + label + 8 dp tall, i.e. ~57dp
+     * with the 12sp-line label, instead of the ~80dp Material item. Robolectric does not measure
+     * the bundled fonts (a label comes back 35dp tall), so the label's height is read back
+     * and only the fixed 45dp of padding / pill / gap around it is pinned; the label's own
+     * 12sp line height is pinned in [railItems_use18dpGlyphs_and10spLabels_600WhenActive_500Otherwise].
+     */
+    @Test
+    @Config(qualifiers = "w933dp-h704dp-land")
+    fun railItems_areCompact_fullRailWide_withA4dpGap() {
+        setShell(WindowLayout.Expanded)
+
+        val items = tabDestinations.map {
+            composeTestRule.onNode(item(it.route, NAV_RAIL_TAG)).getUnclippedBoundsInRoot()
+        }
+        tabDestinations.zip(items).forEach { (destination, it) ->
+            assertEquals("rail item spans the rail", 76f, (it.right - it.left).value, 0.5f)
+            val label = composeTestRule
+                .onNode(hasText(destination.label) and hasAnyAncestor(hasTestTag(NAV_RAIL_TAG)), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertEquals(
+                "8 + 26 pill + 3 + label + 8",
+                45f + (label.bottom - label.top).value,
+                (it.bottom - it.top).value,
+                0.5f,
+            )
+            val glyph = composeTestRule.onNode(hasTestTag(railIconTag(destination.route)), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertEquals("8dp above the 4dp pill padding", it.top.value + 12f, glyph.top.value, 0.5f)
+            assertEquals("label 4 + 3 below the glyph", glyph.bottom.value + 7f, label.top.value, 0.5f)
+        }
+        items.zipWithNext().forEach { (a, b) -> assertEquals("4dp between items", 4f, (b.top - a.bottom).value, 0.5f) }
+    }
+
+    @Test
+    fun railItems_use18dpGlyphs_and10spLabels_600WhenActive_500Otherwise() {
+        setShell(WindowLayout.Medium, route = TabDestination.Feeds.route)
+
+        tabDestinations.forEach {
+            val icon = composeTestRule.onNode(hasTestTag(railIconTag(it.route)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals("18dp glyph", 18f, (icon.right - icon.left).value, 0.5f)
+            assertEquals("18dp glyph", 18f, (icon.bottom - icon.top).value, 0.5f)
+            val style = railLabelStyle(it.label)
+            assertEquals("10sp label", 10.sp, style.fontSize)
+            assertEquals("12sp line", 12.sp, style.lineHeight)
+            assertEquals(
+                "weight 600 when active, 500 otherwise",
+                if (it == TabDestination.Feeds) FontWeight.SemiBold else FontWeight.Medium,
+                style.fontWeight,
+            )
+        }
+    }
+
+    /** Compact keeps the Material bar item (the maintainer only flagged the rail). */
+    @Test
+    @Config(qualifiers = "w475dp-h751dp-port")
+    fun compactTabBarItems_keepTheirMaterialSize() {
+        setShell(WindowLayout.Compact)
+
+        composeTestRule.onNodeWithTag(railIconTag(TabDestination.Unread.route)).assertDoesNotExist()
+        val item = composeTestRule.onNode(item(TabDestination.Unread.route, TAB_BAR_TAG)).getUnclippedBoundsInRoot()
+        assertTrue(
+            "tab bar item is still the Material item (was ${(item.bottom - item.top).value}dp)",
+            (item.bottom - item.top).value >= 64f,
+        )
     }
 
     // -----------------------------------------------------------------------
