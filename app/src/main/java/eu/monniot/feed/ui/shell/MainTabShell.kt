@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -181,7 +181,7 @@ fun TabScreenHeader(
                     strokeWidth = 1.dp.toPx(),
                 )
             }
-            .windowInsetsPadding(WindowInsets.systemBars),
+            .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -586,7 +586,7 @@ internal fun FeedsSearchTopBar(
                 )
             }
             .padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 16.dp)
-            .windowInsetsPadding(WindowInsets.systemBars)
+            .windowInsetsPadding(WindowInsets.statusBars)
             // Spec (VISUAL_SPEC §Search mode) pins the content box to a 54dp
             // floor so the swapped bar can't render shorter than the "Feeds"
             // title header it replaces — which would make the category list jump

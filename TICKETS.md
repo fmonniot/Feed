@@ -2106,7 +2106,7 @@ like in practice: a store abstraction shipped with an implementation on one clie
 
 ---
 
-### #137 — Fold 8: window-layout class + edge-to-edge inset fixes `[ ]`
+### #137 — Fold 8: window-layout class + edge-to-edge inset fixes `[x]`
 
 Phase 1 of [spec/plans/fold8-adaptive-layout-implementation.md](spec/plans/fold8-adaptive-layout-implementation.md).
 Introduce the single width-derived layout value every later Fold 8 phase reads
@@ -2122,6 +2122,12 @@ pad with `WindowInsets.systemBars` and so also pick up the 15dp bottom inset at 
 - New `WindowLayoutTest` covers 599/600/839/840 and the Fold sizes 475 → Compact,
   704 → Medium, 933 → Expanded; `TabScreenHeaderTest` extended for the top-only inset.
 - Manual check on the cover: header gap and last-row clearance above the tab bar.
+
+**Implementation note:** in the Compact shell the scroll areas already clear the tab bar and
+the navigation-bar inset (the `Scaffold` `innerPadding` includes the tab bar's height, which
+carries `WindowInsets.navigationBars`), so no extra bottom padding was added there — it
+would double-count. The bottom inset on scroll areas matters once there is no tab bar
+(Medium / Expanded, #139 / #140).
 
 ---
 
