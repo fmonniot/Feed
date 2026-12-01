@@ -16,7 +16,7 @@ function cmmGroups(feeds) {
 }
 
 // ── shell chrome ────────────────────────────────────────────────────
-function CMMHeader({ title, subtitle, right, topInset = 14 }) {
+function CMMHeader({ title, subtitle, right, topInset = FOLD_TOP_COVER }) {
   return (
     <div style={{
       paddingTop: topInset + 14, paddingLeft: 22, paddingRight: 22, paddingBottom: 18,
@@ -79,7 +79,7 @@ function CMMTabBar({ active = 'feeds' }) {
 
 function CMMShell({ header, children, tabBar = true, scrim, sheet, hideTab = false }) {
   return (
-    <AndroidDevice width={412} height={892}>
+    <AndroidDevice width={475} height={751}>
       <EdThemeContext.Provider value={CMM}>
         <div style={{ position: 'relative', width: '100%', height: '100%', background: CMM.bg, fontFamily: edUiFont, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {header}

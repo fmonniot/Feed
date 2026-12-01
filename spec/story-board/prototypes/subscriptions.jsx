@@ -564,7 +564,10 @@ function SubMScrim({ onClick }) {
 
 function SubMSheet({ ED_C, title, children, primary, primaryDanger, onPrimary, onCancel, secondary = 'Cancel' }) {
   return (
-    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 50,
+    <div style={{ position: 'absolute', left: 'var(--fold-content-left, 0px)', right: 0, bottom: 0, zIndex: 50,
+      /* wide windows (Fold inner): 560dp cap, centred in the content area right of
+         the rail (the shell sets --fold-content-left); the scrim still covers it all */
+      maxWidth: 560, margin: '0 auto',
       background: ED_C.bg, borderTop: `1px solid ${ED_C.borderStrong}`,
       borderTopLeftRadius: 14, borderTopRightRadius: 14,
       boxShadow: '0 -12px 40px rgba(0,0,0,.16)', padding: '10px 0 30px', fontFamily: edUiFont }}>
@@ -599,7 +602,7 @@ function SubMRadioRow({ ED_C, label, active, note }) {
 
 }
 
-function SubMHeader({ ED_C, title, subtitle, back, right, topInset = 14 }) {
+function SubMHeader({ ED_C, title, subtitle, back, right, topInset = FOLD_TOP_COVER }) {
   return (
     <div style={{ paddingTop: topInset + 14, paddingLeft: 22, paddingRight: 22, paddingBottom: 16,
       background: ED_C.bg, borderBottom: `1px solid ${ED_C.border}`, fontFamily: edUiFont, color: ED_C.ink, flex: '0 0 auto',
@@ -614,14 +617,14 @@ function SubMHeader({ ED_C, title, subtitle, back, right, topInset = 14 }) {
 
 }
 
-function SubsMobile({ feeds, setFeeds, categories, setCategories, topInset = 14 }) {
+function SubsMobile({ feeds, setFeeds, categories, setCategories, topInset = FOLD_TOP_COVER, initialSheet = null, initialTmp = '' }) {
   const ED_C = React.useContext(EdThemeContext);
   const A = useSubActions(feeds, setFeeds, categories, setCategories);
   const [q, setQ] = React.useState('');
   const [searchMode, setSearchMode] = React.useState(false); // full-width search mode (⌕ replaces the title header)
   const [screenMenu, setScreenMenu] = React.useState(false); // app-bar overflow (⋯) menu
-  const [sheet, setSheet] = React.useState(null); // { type, feed?, cat? }
-  const [tmp, setTmp] = React.useState(''); // sheet text/selection buffer
+  const [sheet, setSheet] = React.useState(initialSheet); // { type, feed?, cat? }
+  const [tmp, setTmp] = React.useState(initialTmp); // sheet text/selection buffer
   const [refreshingIds, setRefreshingIds] = React.useState(() => new Set());
   const [feedMenu, setFeedMenu] = React.useState(null); // open feed's id
   const [catMenu, setCatMenu] = React.useState(null); // open category header's id (organize)

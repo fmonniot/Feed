@@ -154,7 +154,7 @@ const LoginUi = (() => {
   }
 
   // ── Mobile (Android) ─────────────────────────────────────────────
-  function LoginMobile({ theme = 'paper', topInset = 14, authError = false, onSignIn }) {
+  function LoginMobile({ theme = 'paper', topInset = FOLD_TOP_COVER, authError = false, onSignIn, centered = false }) {
     const T = ED_PALETTES[theme] || ED_PALETTES.paper;
     const submit = (e) => { e && e.preventDefault(); onSignIn && onSignIn(); };
     return (
@@ -162,7 +162,8 @@ const LoginUi = (() => {
         width: '100%', height: '100%',
         background: T.panel, color: T.ink, fontFamily: uiFont,
         display: 'flex', flexDirection: 'column',
-        paddingTop: topInset, boxSizing: 'border-box',
+        justifyContent: centered ? 'center' : 'flex-start',
+        paddingTop: topInset, paddingBottom: centered ? topInset : 0, boxSizing: 'border-box',
       }}>
         {/* top bar — wordmark only; no account-creation path */}
         <div style={{

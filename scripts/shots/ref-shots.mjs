@@ -24,8 +24,11 @@ const OUT = arg("out", "build/.shots/ref");
 const ARTBOARDS = [
   ["paper-desktop", "desktop-editorial"],
   ["paper-android", "android-editorial"],
+  ["paper-inner-landscape", "android-inner-landscape-editorial"],
+  ["paper-inner-portrait", "android-inner-portrait-editorial"],
   ["login-desktop", "login-web"],
   ["login-android", "login-android"],
+  ["login-inner", "login-android-inner"],
   ["state-empty", "state-empty"],
   ["state-sync-failed", "state-sync-failed"],
   ["state-syncing", "state-syncing"],

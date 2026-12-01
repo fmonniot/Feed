@@ -139,7 +139,7 @@ function FsAppBarBtn({ glyph, active, onClick }) {
   );
 }
 
-function FsHeader({ subtitle, right, topInset = 10 }) {
+function FsHeader({ subtitle, right, topInset = FOLD_TOP_COVER }) {
   return (
     <div style={{ paddingTop: topInset + 14, paddingLeft: 22, paddingRight: 22, paddingBottom: 16,
       background: P.bg, borderBottom: `1px solid ${P.border}`, flex: '0 0 auto',

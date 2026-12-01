@@ -25,7 +25,7 @@ const EDGE_TOK_M = {
 };
 
 // ── Header (matches EdMHeader from editorial-mobile.jsx) ────────────
-function EdgeMHeader({ title, subtitle, right, topInset = 14 }) {
+function EdgeMHeader({ title, subtitle, right, topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <div style={{
@@ -84,7 +84,7 @@ function EdgeMTabBar({ active = 'unread' }) {
   return (
     <div style={{
       position: 'absolute', left: 0, right: 0, bottom: 0,
-      padding: '6px 0 30px', borderTop: `1px solid ${ED_C.border}`,
+      padding: `6px 0 ${FOLD_BOTTOM}px`, borderTop: `1px solid ${ED_C.border}`,
       background: 'rgba(249, 250, 251, 0.94)',
       backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
       zIndex: 20, display: 'flex',
@@ -116,7 +116,7 @@ function EdgeMSnackbar({ text, action, sticky = true }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <div style={{
-      position: 'absolute', left: 16, right: 16, bottom: 86,
+      position: 'absolute', left: 16, right: 16, bottom: 81,
       background: ED_C.ink, color: ED_C.panel,
       borderRadius: 4, padding: '14px 16px',
       fontFamily: edUiFont, fontSize: 13.5, lineHeight: 1.4,
@@ -136,13 +136,13 @@ function EdgeMSnackbar({ text, action, sticky = true }) {
 }
 
 // ── Big screen state — replaces the list area, leaves the tab bar ──
-function EdgeMBigState({ eyebrow, title, body, primary, secondary, hint }) {
+function EdgeMBigState({ eyebrow, title, body, primary, secondary, hint, bottomPad = 110 }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <div style={{
       flex: 1, minHeight: 0, background: ED_C.bg, color: ED_C.ink,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '40px 28px 110px', overflow: 'hidden',
+      padding: `40px 28px ${bottomPad}px`, overflow: 'hidden',
     }}>
       <div style={{ maxWidth: 320, textAlign: 'center' }}>
         {eyebrow ? (
@@ -283,7 +283,7 @@ function EdgeMListStub({ articles = ARTICLES.slice(0, 4) }) {
 }
 
 // ── Reader stub (full-screen, replaces the tab bar) ────────────────
-function EdgeMReaderStub({ article = ARTICLES[0], topInset = 14, note = null }) {
+function EdgeMReaderStub({ article = ARTICLES[0], topInset = FOLD_TOP_COVER, note = null }) {
   const ED_C = React.useContext(EdThemeContext);
   const feed = FEED_BY_ID[article.feed];
   return (
@@ -328,7 +328,7 @@ function EdgeMReaderStub({ article = ARTICLES[0], topInset = 14, note = null }) 
 
 // ── Feeds tab stub (used for Feeds-tab edge cases) ──────────────────
 function EdgeMFeedsStub({
-  topInset = 14,
+  topInset = FOLD_TOP_COVER,
   searchValue = '',
   addError = null,         // { kind: 'error'|'warn', text }
   feedStatus = {},         // { feedId: 'dead' | 'error' }
@@ -466,7 +466,7 @@ function EdgeMShell({ header, children, tabActive = 'unread', snackbar, modal, h
 // ════════════════════════════════════════════════════════════════════
 
 // 1 · OFFLINE — snackbar above the tab bar, cached list still scrolling.
-function EdgeOfflineM({ topInset = 14 }) {
+function EdgeOfflineM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Unread" subtitle="24 articles · cached" topInset={topInset} />}
@@ -479,7 +479,7 @@ function EdgeOfflineM({ topInset = 14 }) {
 }
 
 // 2 · SERVER UNREACHABLE — big screen state replaces the list area.
-function EdgeServerDownM({ topInset = 14 }) {
+function EdgeServerDownM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Unread" subtitle="Last sync failed" topInset={topInset} />}
@@ -498,7 +498,7 @@ function EdgeServerDownM({ topInset = 14 }) {
 }
 
 // 3 · RATE-LIMITED — snackbar with countdown.
-function EdgeRateLimitedM({ topInset = 14 }) {
+function EdgeRateLimitedM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Unread" subtitle="24 articles · refresh paused" topInset={topInset} />}
@@ -511,7 +511,7 @@ function EdgeRateLimitedM({ topInset = 14 }) {
 }
 
 // 4 · FEED GONE (410) — Feeds tab, dead-feed row + big state.
-function EdgeFeedGoneM({ topInset = 14 }) {
+function EdgeFeedGoneM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Cold Take" subtitle="A. Mendez · 410 Gone for 14 days" topInset={topInset} />}
@@ -529,7 +529,7 @@ function EdgeFeedGoneM({ topInset = 14 }) {
 }
 
 // 5 · FEED PARSE ERROR — snackbar over a stale per-feed list.
-function EdgeFeedParseErrorM({ topInset = 14 }) {
+function EdgeFeedParseErrorM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Frequencies" subtitle="L. Hara · 5 articles · stale" topInset={topInset} />}
@@ -545,7 +545,7 @@ function EdgeFeedParseErrorM({ topInset = 14 }) {
 // Where the snackbar's "Details" action lands. Full-screen pushed view;
 // tab bar hidden. Same anatomy as the web inspector — header / metadata /
 // source / footer — stacked vertically and tightened for a 412dp frame.
-function EdgeRawResponseM({ topInset = 14 }) {
+function EdgeRawResponseM({ topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   const rawLines = [
     '<!DOCTYPE html>',
@@ -697,7 +697,7 @@ function EdgeRawResponseM({ topInset = 14 }) {
 }
 
 // 6 · ARTICLE LINK-ROT — inline reader note, tab bar hidden.
-function EdgeArticleLinkRotM({ topInset = 14 }) {
+function EdgeArticleLinkRotM({ topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   const article = ARTICLES.find(a => a.id === 'a09');
   const note = (
@@ -727,7 +727,7 @@ function EdgeArticleLinkRotM({ topInset = 14 }) {
 }
 
 // 7 · FIRST RUN — no feeds.
-function EdgeFirstRunM({ topInset = 14 }) {
+function EdgeFirstRunM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Welcome" subtitle="Nothing to sync yet" topInset={topInset} />}
@@ -746,7 +746,7 @@ function EdgeFirstRunM({ topInset = 14 }) {
 }
 
 // 8 · INBOX ZERO — caught up.
-function EdgeInboxZeroM({ topInset = 14 }) {
+function EdgeInboxZeroM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Unread" subtitle="0 articles" topInset={topInset} />}
@@ -763,7 +763,7 @@ function EdgeInboxZeroM({ topInset = 14 }) {
 }
 
 // 9 · NO SEARCH RESULTS — Feeds tab.
-function EdgeNoSearchM({ topInset = 14 }) {
+function EdgeNoSearchM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell tabActive="feeds">
       <EdgeMFeedsStub topInset={topInset} searchValue="matrix" />
@@ -776,7 +776,7 @@ function EdgeNoSearchM({ topInset = 14 }) {
 // 34×34 avatars, "Uncategorized" bucket. Add-by-URL is a separate action
 // from the search filter (#116/#117); the filter box stands in for the
 // Add-feed dialog copy here, same convention as before.
-function EdgeMAddFeedStub({ topInset = 14, addUrl = '', addError = null }) {
+function EdgeMAddFeedStub({ topInset = FOLD_TOP_COVER, addUrl = '', addError = null }) {
   const ED_C = React.useContext(EdThemeContext);
   const feeds = FEEDS;
   const categories = makeInitialCategories(feeds);
@@ -858,7 +858,7 @@ function EdgeMAddFeedStub({ topInset = 14, addUrl = '', addError = null }) {
 
 // 10 · ADD FEED — not a feed (add-by-URL is a separate action from search now,
 //      #116/#117; the filter box stands in for the Add-feed dialog copy here).
-function EdgeAddInvalidM({ topInset = 14 }) {
+function EdgeAddInvalidM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell tabActive="feeds">
       <EdgeMAddFeedStub
@@ -874,7 +874,7 @@ function EdgeAddInvalidM({ topInset = 14 }) {
 }
 
 // 11 · ADD FEED — duplicate.
-function EdgeAddDuplicateM({ topInset = 14 }) {
+function EdgeAddDuplicateM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell tabActive="feeds">
       <EdgeMAddFeedStub
@@ -890,7 +890,7 @@ function EdgeAddDuplicateM({ topInset = 14 }) {
 }
 
 // 12 · SESSION EXPIRED — modal interrupt.
-function EdgeSessionExpiredM({ topInset = 14 }) {
+function EdgeSessionExpiredM({ topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <EdgeMShell
@@ -922,7 +922,7 @@ function EdgeSessionExpiredM({ topInset = 14 }) {
 // ════════════════════════════════════════════════════════════════════
 
 // 1 · EMPTY — user filtered to a feed with no articles. List italic.
-function StateEmptyM({ topInset = 14 }) {
+function StateEmptyM({ topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <EdgeMShell
@@ -943,7 +943,7 @@ function StateEmptyM({ topInset = 14 }) {
 
 // 2 · SYNC FAILED — snackbar (Android counterpart to the web sidebar
 // footer state) over a working cached list.
-function StateSyncFailedM({ topInset = 14 }) {
+function StateSyncFailedM({ topInset = FOLD_TOP_COVER }) {
   return (
     <EdgeMShell
       header={<EdgeMHeader title="Unread" subtitle="24 articles · cached" topInset={topInset} />}
@@ -957,7 +957,7 @@ function StateSyncFailedM({ topInset = 14 }) {
 
 // 3 · SYNCING — pull-to-refresh spinner above the list. The one motion
 // exception in the design — see VISUAL_SPEC.md §Animation.
-function StateSyncingM({ topInset = 14 }) {
+function StateSyncingM({ topInset = FOLD_TOP_COVER }) {
   const ED_C = React.useContext(EdThemeContext);
   return (
     <EdgeMShell

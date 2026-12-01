@@ -35,7 +35,7 @@
 const T = ED_PALETTES.paper;
 
 function Device({ children }) {
-  return <AndroidDevice width={412} height={892}>{children}</AndroidDevice>;
+  return <AndroidDevice width={475} height={751}>{children}</AndroidDevice>;
 }
 
 // A written brief card, in the design's own voice.
@@ -105,38 +105,38 @@ function App() {
         <DCArtboard id="brief-card" label="Read me" width={360} height={520}>
           <BriefCard />
         </DCArtboard>
-        <DCArtboard id="current" label="Current · search hidden behind ⌕" width={412} height={892}>
+        <DCArtboard id="current" label="Current · search hidden behind ⌕" width={475} height={751}>
           <Device><FsCurrent /></Device>
         </DCArtboard>
       </DCSection>
 
       <DCSection id="persistent" title="Alternatives — Persistent search"
         subtitle="Search always visible — no toggle, no hunting. A is the quietest fix; B reclaims vertical space by letting the title scroll away while the bar pins.">
-        <DCArtboard id="opt-a" label="A · Bar under the header" width={412} height={892}>
+        <DCArtboard id="opt-a" label="A · Bar under the header" width={475} height={751}>
           <Device><FsOptionA /></Device>
         </DCArtboard>
-        <DCArtboard id="opt-b" label="B · Pinned while the list scrolls" width={412} height={892}>
+        <DCArtboard id="opt-b" label="B · Pinned while the list scrolls" width={475} height={751}>
           <Device><FsOptionB /></Device>
         </DCArtboard>
       </DCSection>
 
       <DCSection id="toggle" title="✓ Chosen — Refined toggle (C)"
         subtitle="This is the direction we're taking forward. Keeps the ⌕ affordance the app has today, but on tap it becomes a real search mode — full-width field, keyboard up, scope line — instead of a cramped inline box. Tap ⌕ in the frame to try it.">
-        <DCArtboard id="opt-c" label="C · Full-width search mode · CHOSEN" width={412} height={892}>
+        <DCArtboard id="opt-c" label="C · Full-width search mode · CHOSEN" width={475} height={751}>
           <Device><FsOptionC /></Device>
         </DCArtboard>
       </DCSection>
 
       <DCSection id="scope" title="Alternative — Scoped search"
         subtitle="Directly answers the behaviour brief: a chip row scopes search to one category or widens to All. Composes with any placement above.">
-        <DCArtboard id="opt-d" label="D · Category scope chips" width={412} height={892}>
+        <DCArtboard id="opt-d" label="D · Category scope chips" width={475} height={751}>
           <Device><FsOptionD /></Device>
         </DCArtboard>
       </DCSection>
 
       <DCSection id="thumb" title="Alternative — Thumb-reach (inventive)"
         subtitle="On tall phones the top of the screen is the hardest place to reach one-handed. This docks search just above the tab bar, where the thumb already rests.">
-        <DCArtboard id="opt-e" label="E · Docked above the tabs" width={412} height={892}>
+        <DCArtboard id="opt-e" label="E · Docked above the tabs" width={475} height={751}>
           <Device><FsOptionE /></Device>
         </DCArtboard>
       </DCSection>
