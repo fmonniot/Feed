@@ -83,7 +83,7 @@ class AdaptiveShellCompactTest {
                     onTabSelected = { probe.tabsTapped += it },
                     onCloseArticle = { selected = null },
                     topBar = { TabScreenHeader(title = "Unread", subtitle = "${articles.size} articles") },
-                    reader = { article, variant ->
+                    reader = { article, variant, _ ->
                         ReaderScreen(
                             article = article,
                             fontSize = 18,

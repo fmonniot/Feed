@@ -118,7 +118,7 @@ class FeedSnackbarTest {
                     selectedArticle = selectedArticle,
                     onTabSelected = {},
                     onCloseArticle = {},
-                    reader = { _, _ -> Box(Modifier.fillMaxSize()) },
+                    reader = { _, _, _ -> Box(Modifier.fillMaxSize()) },
                 ) {
                     val host = LocalShellSnackbarHostState.current
                     contentHost = host
@@ -212,7 +212,7 @@ class FeedSnackbarTest {
                     selectedArticle = null,
                     onTabSelected = {},
                     onCloseArticle = {},
-                    reader = { _, _ -> },
+                    reader = { _, _, _ -> },
                 ) {
                     FeedScreenContent(
                         articleItems = emptyList(),

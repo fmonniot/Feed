@@ -3,6 +3,9 @@ package eu.monniot.feed.ui.shell
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -38,4 +41,29 @@ fun ReportBigMidPaneState(active: Boolean) {
         report(active)
         onDispose { report(false) }
     }
+}
+
+/**
+ * NAV-6: the hide-list toggle the shell hands to the side-by-side reader (null for the other
+ * variants, which have no list beside them). [listHidden] flips the button to `⇥` / "Show list".
+ */
+internal class ReaderListToggle(val listHidden: Boolean, val onToggle: () -> Unit)
+
+/**
+ * Keeps this subtree composed and measured as a [width]-wide pane but gives it no space and
+ * places nothing: no pixels, no hit targets, no accessibility nodes. Used to hide the article list
+ * (NAV-6) without disposing it, so the list's scroll position and the inner NavHost's state
+ * survive and "show list" restores it as it was. Not an animation: it flips in one frame.
+ */
+internal fun Modifier.composedButNotPlaced(width: Dp): Modifier = layout { measurable, constraints ->
+    val w = width.roundToPx()
+    measurable.measure(
+        Constraints(
+            minWidth = w,
+            maxWidth = w,
+            minHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else 0,
+            maxHeight = constraints.maxHeight,
+        ),
+    )
+    layout(0, if (constraints.hasBoundedHeight) constraints.maxHeight else 0) {}
 }

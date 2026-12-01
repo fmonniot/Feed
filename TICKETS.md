@@ -2246,7 +2246,7 @@ visual comparison (`paper-inner-landscape` / `paper-inner-portrait`) is pending 
 
 ---
 
-### #141 — Fold 8: hide / show the article list beside the reader (NAV-6) `[ ]`
+### #141 — Fold 8: hide / show the article list beside the reader (NAV-6) `[x]`
 
 Phase 5 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). In
 Expanded list-detail, `⇤` in the reader top bar hides the list so the reader fills the area
@@ -2260,6 +2260,23 @@ right of the rail; `⇥` or system back restores it. Depends on #140.
 - `HideListTest`: hide, tab round-trip keeps it hidden ("Show list" label), `⇥` and back
   each restore the list at the same scroll position with the open row highlighted, no `⇤`
   when nothing is selected.
+
+**Implementation note:** `listHidden` is a `rememberSaveable` in `MainTabShell` (above the
+layout switch) passed to the stateless `AdaptiveShellContent` as `listHidden` +
+`onListHiddenChange`. The shell derives `listIsHidden = splitPanes && selectedArticle != null
+&& listHidden`, so the raw flag is never cleared by a tab switch, fold, or losing the
+selection: it is simply ignored outside that condition (Compact / Medium, Feeds / Settings,
+nothing open, a big mid-pane state) and applies again when it holds again. The `reader` slot is
+now `(ArticleItem, ReaderVariant, ReaderListToggle?) -> Unit`: the toggle (`listHidden` +
+`onToggle`) is non-null only for the Expanded side-by-side reader and `MainTabShell` forwards it
+to `ReaderScreen.onToggleList` / `listHidden`. The list is NOT removed from the tree: its pane
+keeps the same composition parent chain and only gets `Modifier.composedButNotPlaced(360.dp)`
+(`ListDetail.kt`: measured at 360dp, reports a 0-width size, places nothing), so the list's
+`LazyListState` and the inner NavHost survive and `⇥` restores the same scroll position; the
+reader pane drops its 360dp start padding and the divider is not drawn. `BackHandler(enabled =
+listIsHidden)` restores the list (Expanded back otherwise stays unhandled). No animation, no
+swipe. Covered by `HideListTest`. Manual check of hide / show on the inner screen is pending on
+a device.
 
 ---
 

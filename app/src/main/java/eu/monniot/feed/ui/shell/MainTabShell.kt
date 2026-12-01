@@ -295,18 +295,27 @@ fun MainTabShell(
         }
     }
 
+    // NAV-6: hide the list pane beside the reader (Expanded only). Hoisted here, above the
+    // layout switch, and saveable so it survives tab switches, folds and recreation; the shell
+    // ignores it in any layout / state where the list can't be hidden.
+    var listHidden by rememberSaveable { mutableStateOf(false) }
+
     AdaptiveShellContent(
         layout = LocalWindowLayout.current,
         currentRoute = currentRoute,
         selectedArticle = selectedArticle,
         onCloseArticle = { viewModel.closeArticle() },
-        reader = { article, variant ->
+        listHidden = listHidden,
+        onListHiddenChange = { listHidden = it },
+        reader = { article, variant, listToggle ->
             ReaderScreen(
                 article = article,
                 fontSize = prefs.fontSize,
                 onBack = { viewModel.closeArticle() },
                 onMarkAsUnread = { viewModel.markAsUnread(article.id) },
                 variant = variant,
+                onToggleList = listToggle?.onToggle,
+                listHidden = listToggle?.listHidden ?: false,
             )
         },
         onTabSelected = { route ->
@@ -800,7 +809,7 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  *   (header + rows, 360dp, 1px right border) beside the reader pane
  *   ([ReaderVariant.SideBySide], or the READ-6 empty state while nothing is selected). The
  *   selection survives tab switches (the reader pane only draws on Unread / All) and system
- *   back never clears it. A big mid-pane state shown by the list (first run, inbox zero)
+ *   back never clears it (with the list hidden, NAV-6, it brings the list back instead). A big mid-pane state shown by the list (first run, inbox zero)
  *   replaces both panes instead (see [ReportBigMidPaneState]).
  *
  * The tab content ([content], the inner tab `NavHost`) is composed at the same position in
@@ -815,8 +824,13 @@ internal fun SyncErrorRow(onRetry: () -> Unit) {
  * @param onCloseArticle clear the selection (system back / rail tap while a reader covers the
  *   pane).
  * @param topBar the per-tab header (in the Expanded split it sits above the list only).
- * @param reader draws the reader for the given article in the given [ReaderVariant]; must fill
- *   its constraints.
+ * @param reader draws the reader for the given article in the given [ReaderVariant] (plus the
+ *   hide-list toggle, non-null only for the Expanded side-by-side reader); must fill its
+ *   constraints.
+ * @param listHidden NAV-6: the user asked to hide the list beside the reader. Only effective in
+ *   [WindowLayout.Expanded] on Unread / All with an article open; ignored (not cleared) otherwise.
+ *   While effective the list is still composed, so its scroll position is kept.
+ * @param onListHiddenChange `⇤` / `⇥` / system back changed [listHidden].
  * @param content the inner tab host.
  */
 @Composable
@@ -827,7 +841,9 @@ internal fun AdaptiveShellContent(
     onTabSelected: (String) -> Unit,
     onCloseArticle: () -> Unit,
     topBar: @Composable () -> Unit = {},
-    reader: @Composable (ArticleItem, ReaderVariant) -> Unit,
+    reader: @Composable (ArticleItem, ReaderVariant, ReaderListToggle?) -> Unit,
+    listHidden: Boolean = false,
+    onListHiddenChange: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val colors = LocalFeedColors.current
@@ -855,10 +871,17 @@ internal fun AdaptiveShellContent(
         WindowLayout.Expanded -> false
     }
 
+    // NAV-6: the list is hidden only while the split is drawn AND something is open. The raw
+    // [listHidden] flag is deliberately not cleared by anything else (tab switch, fold, losing the
+    // selection): it is simply ignored outside this condition and applies again when it holds.
+    val listIsHidden = splitPanes && selectedArticle != null && listHidden
+
     // Back closes a covering reader first. The reader registers the same handler for itself
     // (so it also works standalone); this one keeps the shell correct for any `reader` slot.
     // Expanded has none: back keeps its normal meaning and never clears the selection.
     BackHandler(enabled = readerCoversShell, onBack = onCloseArticle)
+    // Expanded with the list hidden: back brings the list back (and does nothing else).
+    BackHandler(enabled = listIsHidden) { onListHiddenChange(false) }
 
     // The composition parent chain from here to `content()` is identical in every layout
     // (Row > Box > CenteredColumnPane > Scaffold > Box): only the chrome beside it (rail /
@@ -892,7 +915,13 @@ internal fun AdaptiveShellContent(
                     enabled = railMode && centredTab,
                     // Expanded split: the header + list (this subtree, including `content()`)
                     // is held to 360dp by a modifier, not by moving it to another parent.
-                    modifier = if (splitPanes) Modifier.width(ListPaneWidth) else Modifier,
+                    // Hidden (NAV-6): still composed and measured at 360dp (so its scroll position
+                    // and the NavHost survive) but takes no space and is not placed.
+                    modifier = when {
+                        !splitPanes -> Modifier
+                        listIsHidden -> Modifier.composedButNotPlaced(ListPaneWidth)
+                        else -> Modifier.width(ListPaneWidth)
+                    },
                 ) {
                     Scaffold(
                         topBar = topBar,
@@ -936,7 +965,7 @@ internal fun AdaptiveShellContent(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = ListPaneWidth)
+                            .padding(start = if (listIsHidden) 0.dp else ListPaneWidth)
                             .background(colors.bg)
                             .testTag(READER_PANE_TAG),
                     ) {
@@ -944,21 +973,30 @@ internal fun AdaptiveShellContent(
                             // Keyed by id so opening another article starts it at the top
                             // instead of inheriting the previous one's scroll position.
                             key(selectedArticle.id) {
-                                reader(selectedArticle, ReaderVariant.SideBySide)
+                                reader(
+                                    selectedArticle,
+                                    ReaderVariant.SideBySide,
+                                    ReaderListToggle(
+                                        listHidden = listIsHidden,
+                                        onToggle = { onListHiddenChange(!listIsHidden) },
+                                    ),
+                                )
                             }
                         } else {
                             ReaderEmptyPane()
                         }
                     }
-                    // 1px border between the panes (the list pane's right border).
-                    Box(
-                        modifier = Modifier
-                            .offset(x = ListPaneWidth - 1.dp)
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(colors.border)
-                            .testTag(LIST_PANE_DIVIDER_TAG),
-                    )
+                    // 1px border between the panes (the list pane's right border); no list, no border.
+                    if (!listIsHidden) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = ListPaneWidth - 1.dp)
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(colors.border)
+                                .testTag(LIST_PANE_DIVIDER_TAG),
+                        )
+                    }
                 } else if (readerCoversShell && selectedArticle != null) {
                     Box(
                         modifier = Modifier
@@ -974,6 +1012,7 @@ internal fun AdaptiveShellContent(
                                 selectedArticle,
                                 if (layout == WindowLayout.Compact) ReaderVariant.Push
                                 else ReaderVariant.PaneWithBack,
+                                null,
                             )
                         }
                     }
@@ -1106,7 +1145,7 @@ private fun ShellUnreadPreview() {
             layout = WindowLayout.Compact,
             selectedArticle = null,
             onCloseArticle = {},
-            reader = { _, _ -> },
+            reader = { _, _, _ -> },
             currentRoute = TabDestination.Unread.route,
             onTabSelected = {},
             topBar = {
@@ -1140,7 +1179,7 @@ private fun ShellAllArticlesPreview() {
             layout = WindowLayout.Compact,
             selectedArticle = null,
             onCloseArticle = {},
-            reader = { _, _ -> },
+            reader = { _, _, _ -> },
             currentRoute = TabDestination.All.route,
             onTabSelected = {},
             topBar = {
@@ -1182,7 +1221,7 @@ private fun ShellFeedsPreview() {
             layout = WindowLayout.Compact,
             selectedArticle = null,
             onCloseArticle = {},
-            reader = { _, _ -> },
+            reader = { _, _, _ -> },
             currentRoute = TabDestination.Feeds.route,
             onTabSelected = {},
             topBar = {
