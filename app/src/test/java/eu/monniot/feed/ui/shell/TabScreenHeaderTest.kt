@@ -1,5 +1,6 @@
 package eu.monniot.feed.ui.shell
 
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -9,6 +10,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -18,6 +20,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import eu.monniot.feed.ui.theme.FeedTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -349,5 +354,82 @@ class TabScreenHeaderTest {
                 "offset was $feedsTitleOffset vs baseline $settingsTitleOffset",
             feedsTitleOffset > settingsTitleOffset,
         )
+    }
+
+    // ---------------------------------------------------------------------------
+    // #137: the header pads with the status-bar inset only. It used to use
+    // WindowInsets.systemBars, which also added the bottom (navigation-bar) inset
+    // *inside* the header, leaving a stray gap below the subtitle.
+    // ---------------------------------------------------------------------------
+
+    private lateinit var hostView: View
+
+    private fun dispatchInsets(statusBarTopPx: Int, navBarBottomPx: Int) {
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarTopPx, 0, 0))
+            .setVisible(WindowInsetsCompat.Type.statusBars(), true)
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navBarBottomPx))
+            .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+            .build()
+        composeTestRule.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(hostView.rootView, insets)
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    private fun headerHeightDp(): Float =
+        composeTestRule.onNodeWithTag("tab_screen_header").getUnclippedBoundsInRoot().let {
+            (it.bottom - it.top).value
+        }
+
+    @Test
+    fun header_addsStatusBarInsetAtTop_butNotNavigationBarInsetAtBottom() {
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            FeedTheme {
+                TabScreenHeader(title = "Unread", subtitle = "3 unread · 4 total")
+            }
+        }
+        composeTestRule.waitForIdle()
+        val baseline = headerHeightDp()
+
+        val density = hostView.resources.displayMetrics.density
+        val statusPx = (24 * density).toInt()
+        val navPx = (15 * density).toInt()
+
+        dispatchInsets(statusBarTopPx = statusPx, navBarBottomPx = 0)
+        val withStatusOnly = headerHeightDp()
+        // Sanity: the fake inset reached the composition (otherwise the next assertion is vacuous).
+        assertEquals(baseline + 24f, withStatusOnly, 0.5f)
+
+        dispatchInsets(statusBarTopPx = statusPx, navBarBottomPx = navPx)
+        val withBoth = headerHeightDp()
+        // The 15dp bottom inset must not make the header any taller.
+        assertEquals(withStatusOnly, withBoth, 0.01f)
+    }
+
+    @Test
+    fun searchTopBar_addsStatusBarInsetAtTop_butNotNavigationBarInsetAtBottom() {
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            FeedTheme {
+                FeedsSearchTopBar(query = "", onQueryChange = {}, onExit = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        fun barHeight() = composeTestRule.onNodeWithTag("feeds_search_bar")
+            .getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }
+        val baseline = barHeight()
+
+        val density = hostView.resources.displayMetrics.density
+        val statusPx = (24 * density).toInt()
+        val navPx = (15 * density).toInt()
+
+        dispatchInsets(statusBarTopPx = statusPx, navBarBottomPx = 0)
+        val withStatusOnly = barHeight()
+        assertEquals(baseline + 24f, withStatusOnly, 0.5f)
+
+        dispatchInsets(statusBarTopPx = statusPx, navBarBottomPx = navPx)
+        assertEquals(withStatusOnly, barHeight(), 0.01f)
     }
 }

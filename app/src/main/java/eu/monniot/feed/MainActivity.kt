@@ -51,6 +51,7 @@ import eu.monniot.feed.ui.login.LoginScreen
 import eu.monniot.feed.ui.inspector.RawResponseInspectorScreen
 import eu.monniot.feed.ui.reader.ReaderScreen
 import eu.monniot.feed.ui.shell.MainTabShell
+import eu.monniot.feed.ui.shell.ProvideWindowLayout
 import eu.monniot.feed.ui.theme.FeedTheme
 import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
@@ -86,116 +87,118 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             FeedTheme {
-                val navController = rememberNavController()
-                val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
-                val sessionExpiredUsername by viewModel.sessionExpiredUsername.collectAsStateWithLifecycle()
-                val prefillUsername by viewModel.prefillUsername.collectAsStateWithLifecycle()
-                val currentRoute by navController.currentBackStackEntryAsState()
+                ProvideWindowLayout {
+                    val navController = rememberNavController()
+                    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+                    val sessionExpiredUsername by viewModel.sessionExpiredUsername.collectAsStateWithLifecycle()
+                    val prefillUsername by viewModel.prefillUsername.collectAsStateWithLifecycle()
+                    val currentRoute by navController.currentBackStackEntryAsState()
 
-                // When isLoggedIn drops to false (startup-401 probe or explicit logout),
-                // navigate to login and clear the logged-in back stack so Back exits the app.
-                LaunchedEffect(isLoggedIn) {
-                    if (!isLoggedIn && navController.currentDestination?.route != "login") {
-                        navController.navigate("login") {
-                            popUpTo("main") { inclusive = true }
+                    // When isLoggedIn drops to false (startup-401 probe or explicit logout),
+                    // navigate to login and clear the logged-in back stack so Back exits the app.
+                    LaunchedEffect(isLoggedIn) {
+                        if (!isLoggedIn && navController.currentDestination?.route != "login") {
+                            navController.navigate("login") {
+                                popUpTo("main") { inclusive = true }
+                            }
                         }
                     }
-                }
 
-                if (sessionExpiredUsername != null && currentRoute?.destination?.route != "login") {
-                    SessionExpiredDialog(
-                        username = sessionExpiredUsername!!,
-                        onSignInAgain = { viewModel.acknowledgeSessionExpired(forgetDevice = false) },
-                        onForgetDevice = { viewModel.acknowledgeSessionExpired(forgetDevice = true) },
-                    )
-                }
-
-                NavHost(
-                    navController = navController,
-                    startDestination = if (isLoggedIn) "main" else "login",
-                    enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
-                    popEnterTransition = { EnterTransition.None },
-                    popExitTransition = { ExitTransition.None },
-                ) {
-                    composable("login") {
-                        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                        val loginError by viewModel.loginError.collectAsStateWithLifecycle()
-                        val serverUrl by viewModel.serverUrl.collectAsStateWithLifecycle()
-                        val serverUrlError by viewModel.serverUrlError.collectAsStateWithLifecycle()
-                        LoginScreen(
-                            initialUsername = prefillUsername ?: "",
-                            isLoading = uiState is UiState.Loading,
-                            errorMessage = loginError,
-                            serverUrl = serverUrl,
-                            serverUrlError = serverUrlError,
-                            onLoginClick = { user, pass -> viewModel.login(user, pass) },
-                            onErrorDismiss = { viewModel.clearLoginError() },
-                            onServerUrlChange = { viewModel.setServerUrl(it) },
-                            onServerUrlErrorDismiss = { viewModel.clearServerUrlError() },
+                    if (sessionExpiredUsername != null && currentRoute?.destination?.route != "login") {
+                        SessionExpiredDialog(
+                            username = sessionExpiredUsername!!,
+                            onSignInAgain = { viewModel.acknowledgeSessionExpired(forgetDevice = false) },
+                            onForgetDevice = { viewModel.acknowledgeSessionExpired(forgetDevice = true) },
                         )
                     }
-                    // "main" hosts the tabbed shell (Today / Feeds / Settings).
-                    // "login" stays outside — the tab bar is only visible inside
-                    // this destination.
-                    composable("main") {
-                        MainTabShell(
-                            outerNavController = navController,
-                            viewModel = viewModel,
-                            onViewRawResponse = { feedId ->
-                                viewModel.loadParseError(feedId)
-                                navController.navigate("parse-error/$feedId")
-                            },
-                        )
-                    }
-                    // Article reader — pushed on top of the shell so the tab bar hides.
-                    // Uses articleId to look up the full ArticleItem from ViewModel state.
-                    composable(
-                        "reader/{articleId}",
-                        arguments = listOf(
-                            navArgument("articleId") { type = NavType.StringType }
-                        )
-                    ) { backStackEntry ->
-                        val articleId = backStackEntry.arguments?.getString("articleId") ?: ""
-                        val articleItems by viewModel.articleItems.collectAsStateWithLifecycle()
-                        val prefs by viewModel.prefs.collectAsStateWithLifecycle()
-                        val article = articleItems?.firstOrNull { it.id == articleId }
-                        if (article != null) {
-                            ReaderScreen(
-                                article = article,
-                                fontSize = prefs.fontSize,
-                                onBack = {
-                                    // Pop first, then clear the selection. Clearing
-                                    // recomputes the UnreadOnly filter and drops the
-                                    // just-read article from articleItems, which would
-                                    // null out this route's `article` lookup; popping
-                                    // first keeps the reader on screen if a pop/exit
-                                    // transition is ever added to this route.
-                                    navController.popBackStack()
-                                    viewModel.selectArticle(null)
-                                },
-                                onMarkAsUnread = { viewModel.markAsUnread(articleId) },
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = if (isLoggedIn) "main" else "login",
+                        enterTransition = { EnterTransition.None },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { ExitTransition.None },
+                    ) {
+                        composable("login") {
+                            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                            val loginError by viewModel.loginError.collectAsStateWithLifecycle()
+                            val serverUrl by viewModel.serverUrl.collectAsStateWithLifecycle()
+                            val serverUrlError by viewModel.serverUrlError.collectAsStateWithLifecycle()
+                            LoginScreen(
+                                initialUsername = prefillUsername ?: "",
+                                isLoading = uiState is UiState.Loading,
+                                errorMessage = loginError,
+                                serverUrl = serverUrl,
+                                serverUrlError = serverUrlError,
+                                onLoginClick = { user, pass -> viewModel.login(user, pass) },
+                                onErrorDismiss = { viewModel.clearLoginError() },
+                                onServerUrlChange = { viewModel.setServerUrl(it) },
+                                onServerUrlErrorDismiss = { viewModel.clearServerUrlError() },
                             )
                         }
-                    }
-                    // ERR-8 raw-response inspector — pushed on top of the shell so the tab bar hides.
-                    composable(
-                        "parse-error/{feedId}",
-                        arguments = listOf(
-                            navArgument("feedId") { type = NavType.IntType }
-                        )
-                    ) { backStackEntry ->
-                        val feedId = backStackEntry.arguments?.getInt("feedId") ?: return@composable
-                        val feeds by viewModel.feeds.collectAsStateWithLifecycle()
-                        val parseError by viewModel.parseError.collectAsStateWithLifecycle()
-                        val feed = feeds.firstOrNull { it.id == feedId }
-                        RawResponseInspectorScreen(
-                            feedName = feed?.displayTitle ?: "Feed",
-                            feedUrl = feed?.url ?: "",
-                            parseError = parseError,
-                            onBack = { navController.popBackStack() },
-                            onRetry = { viewModel.syncFromServer() },
-                        )
+                        // "main" hosts the tabbed shell (Today / Feeds / Settings).
+                        // "login" stays outside — the tab bar is only visible inside
+                        // this destination.
+                        composable("main") {
+                            MainTabShell(
+                                outerNavController = navController,
+                                viewModel = viewModel,
+                                onViewRawResponse = { feedId ->
+                                    viewModel.loadParseError(feedId)
+                                    navController.navigate("parse-error/$feedId")
+                                },
+                            )
+                        }
+                        // Article reader — pushed on top of the shell so the tab bar hides.
+                        // Uses articleId to look up the full ArticleItem from ViewModel state.
+                        composable(
+                            "reader/{articleId}",
+                            arguments = listOf(
+                                navArgument("articleId") { type = NavType.StringType }
+                            )
+                        ) { backStackEntry ->
+                            val articleId = backStackEntry.arguments?.getString("articleId") ?: ""
+                            val articleItems by viewModel.articleItems.collectAsStateWithLifecycle()
+                            val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+                            val article = articleItems?.firstOrNull { it.id == articleId }
+                            if (article != null) {
+                                ReaderScreen(
+                                    article = article,
+                                    fontSize = prefs.fontSize,
+                                    onBack = {
+                                        // Pop first, then clear the selection. Clearing
+                                        // recomputes the UnreadOnly filter and drops the
+                                        // just-read article from articleItems, which would
+                                        // null out this route's `article` lookup; popping
+                                        // first keeps the reader on screen if a pop/exit
+                                        // transition is ever added to this route.
+                                        navController.popBackStack()
+                                        viewModel.selectArticle(null)
+                                    },
+                                    onMarkAsUnread = { viewModel.markAsUnread(articleId) },
+                                )
+                            }
+                        }
+                        // ERR-8 raw-response inspector — pushed on top of the shell so the tab bar hides.
+                        composable(
+                            "parse-error/{feedId}",
+                            arguments = listOf(
+                                navArgument("feedId") { type = NavType.IntType }
+                            )
+                        ) { backStackEntry ->
+                            val feedId = backStackEntry.arguments?.getInt("feedId") ?: return@composable
+                            val feeds by viewModel.feeds.collectAsStateWithLifecycle()
+                            val parseError by viewModel.parseError.collectAsStateWithLifecycle()
+                            val feed = feeds.firstOrNull { it.id == feedId }
+                            RawResponseInspectorScreen(
+                                feedName = feed?.displayTitle ?: "Feed",
+                                feedUrl = feed?.url ?: "",
+                                parseError = parseError,
+                                onBack = { navController.popBackStack() },
+                                onRetry = { viewModel.syncFromServer() },
+                            )
+                        }
                     }
                 }
             }
