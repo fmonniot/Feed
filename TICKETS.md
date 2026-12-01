@@ -2106,6 +2106,167 @@ like in practice: a store abstraction shipped with an implementation on one clie
 
 ---
 
+### #137 — Fold 8: window-layout class + edge-to-edge inset fixes `[ ]`
+
+Phase 1 of [spec/plans/fold8-adaptive-layout-implementation.md](spec/plans/fold8-adaptive-layout-implementation.md).
+Introduce the single width-derived layout value every later Fold 8 phase reads
+(VISUAL_SPEC §Mobile layout (Android · Galaxy Z Fold 8)), and fix the tab headers, which
+pad with `WindowInsets.systemBars` and so also pick up the 15dp bottom inset at the top.
+
+**Acceptance criteria**
+- `WindowLayout { Compact, Medium, Expanded }` + pure `windowLayoutFor(widthDp)` (600 / 840
+  breakpoints), provided as `LocalWindowLayout` from `MainActivity`; `LocalContentStartInset`
+  (76dp under the rail, 0 otherwise) provided alongside.
+- `TabScreenHeader` and `FeedsSearchTopBar` use `WindowInsets.statusBars` (header top =
+  status bar + 14dp, no bottom inset); scroll areas add the bottom inset to their padding.
+- New `WindowLayoutTest` covers 599/600/839/840 and the Fold sizes 475 → Compact,
+  704 → Medium, 933 → Expanded; `TabScreenHeaderTest` extended for the top-only inset.
+- Manual check on the cover: header gap and last-row clearance above the tab bar.
+
+---
+
+### #138 — Fold 8: open article as VM state + `ArticleStore.observeArticle` `[ ]`
+
+Phase 2 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Replace
+the outer `reader/{articleId}` route with "`selectedArticleId != null` ⇒ a reader is
+showing", so each layout (and a fold between them) renders the same state. The reader
+currently looks its article up in the current page window, which breaks once selection
+outlives a tab switch or a fold. No visual change on the cover. Depends on #137.
+
+**Acceptance criteria**
+- Shared VM gains `openArticle(id)` (select + mark read), `closeArticle()`, and
+  `selectedArticle: StateFlow<ArticleItem?>` backed by a new
+  `ArticleStore.observeArticle(id)` with Room and IndexedDB implementations (and test fakes).
+- `MainActivity` no longer has a `reader/{articleId}` route; on Compact the shell draws the
+  reader full-screen over itself with the tab bar hidden, and back clears the selection.
+- The shell layout is split into a stateless `AdaptiveShellContent` that Robolectric can
+  render with fixtures.
+- Tests: shared VM tests for open/close and for resolving an article outside the current
+  page/filter; `RoomArticleStoreTest` and the web store test for `observeArticle`;
+  `AdaptiveShellCompactTest` for READ-1b/READ-1c. `:shared:allTests`, `:web:jsTest`,
+  `:app:testDebugUnitTest` green. (Add the contract case to #136's suite if it has landed.)
+
+---
+
+### #139 — Fold 8: navigation rail + centred Feeds / Settings column `[ ]`
+
+Phase 3 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). From
+600dp up, the bottom tab bar becomes a 76dp left navigation rail, and Feeds / Settings
+render as a 640dp centred column (VISUAL_SPEC §Mobile (Android) · Inner screen). Depends on
+#138.
+
+**Acceptance criteria**
+- `FeedNavRail`: 76dp, `panel`, 1px right border, `top-inset + 14` / `bottom-inset + 14`
+  padding, "Feed." wordmark on the page title's baseline, four destinations vertically
+  centred with the tab bar's exact item styling (shared item composable). Never hides.
+- Shell shows the tab bar on Compact and the rail on Medium / Expanded, with the tab
+  `NavHost` at the same composition parent chain in every layout.
+- Feeds / Settings capped at 640dp, centred beside the rail; side hairlines only when the
+  space is wider than the column (Expanded), none on Medium.
+- Tests: `AdaptiveShellRailTest` (rail vs tab bar per layout, active styling, destination
+  switching); Robolectric at `w933dp-h704dp-land` and `w704dp-h933dp-port` for the column
+  width, centring and hairlines. Visual comparison against the story-board artboards.
+
+---
+
+### #140 — Fold 8: list-detail Unread / All on the inner screen `[ ]`
+
+Phase 4 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Expanded
+(≥ 840dp) shows a 360dp list beside the reader; Medium (600–839dp) pushes the reader inside
+the pane with the rail still visible. Covers FEATURES.md NAV-3, NAV-4, FEED-9, READ-6.
+Depends on #139.
+
+**Acceptance criteria**
+- `ArticleRow.isOpen` (distinct from multi-select `isSelected`): `panel` background, 2px
+  accent left bar, no `✓` / unread dot.
+- `ReaderScreen` variants `Push` (cover), `PaneWithBack` (Medium) and `SideBySide`
+  (Expanded: no back, feed name as plain `ink2` text, no top-bar bottom border); pane
+  variants use 32/32/56 body padding and a 600dp centred text column. Back glyph `‹`.
+- Expanded: READ-6 empty state, nothing auto-selected; selection kept across tab switches;
+  opening another article lets the previous one drop out of Unread. Medium: a rail tap
+  closes the reader. System back in Expanded behaves normally and doesn't clear selection.
+- Tests: Robolectric list-detail and Medium push scenarios mirroring
+  `scripts/shots/fold-interaction.mjs`; `ArticleRowTest` for `isOpen`; `ReaderScreenTest`
+  per variant (back vs hide-list button, 600dp cap).
+
+---
+
+### #141 — Fold 8: hide / show the article list beside the reader (NAV-6) `[ ]`
+
+Phase 5 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). In
+Expanded list-detail, `⇤` in the reader top bar hides the list so the reader fills the area
+right of the rail; `⇥` or system back restores it. Depends on #140.
+
+**Acceptance criteria**
+- `listHidden` is hoisted and `rememberSaveable`; effective only when Expanded with an
+  article open; not cleared by tab switches or folds (ignored on Compact / Medium).
+- With the list hidden the reader's text column stays capped at 600dp, centred; no
+  animation, no swipe gesture.
+- `HideListTest`: hide, tab round-trip keeps it hidden ("Show list" label), `⇥` and back
+  each restore the list at the same scroll position with the open row highlighted, no `⇤`
+  when nothing is selected.
+
+---
+
+### #142 — Fold 8: state survives fold / unfold / rotate (NAV-5) + reader font-size picker `[ ]`
+
+Phase 6 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Folding
+recreates the Activity, so state created inside a layout-specific branch is lost. Also fixes
+READ-3 on Android: `Aa` cycles 14/18/22 in local state instead of opening the picker bound to
+`UserPrefs.fontSize`, so the size is neither persisted nor fold-safe. Depends on #141.
+
+**Acceptance criteria**
+- Per-tab list `LazyListState`s, the reader `ScrollState` (keyed by article id) and the
+  shell's sheet flags are hoisted above the layout switch and saveable; `FeedScreenContent`
+  takes `listState` as a parameter.
+- Reader `Aa` opens the font-size popover (anchored `top-inset + 42`, right 16; in the pane
+  reader, to the pane's top-right) bound to `prefs.fontSize`; choosing calls
+  `FeedViewModel.updateFontSize`. No local font-size state remains in the reader.
+- Tests: `StateRestorationTester` scenarios for each row of VISUAL_SPEC's *Fold continuity*
+  table (tab, selection, list + reader scroll, hidden list); one Robolectric `ActivityScenario`
+  qualifier change + `recreate()`; `ReaderScreenTest` for the picker (READ-3, READ-4);
+  shared test for `updateFontSize` persistence/clamping if not already covered.
+- Manual fold / unfold / rotate on the device with a reader open mid-scroll.
+
+---
+
+### #143 — Fold 8: sheets, snackbars, big states and login on the inner screen `[ ]`
+
+Phase 7 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). On Medium
+/ Expanded, bottom sheets and snackbars are capped at 560dp and centred in the content area
+right of the rail, big mid-pane states span both panes, and login is a 440dp column that
+top-aligns and scrolls when the keyboard is up. Depends on #139.
+
+**Acceptance criteria**
+- `FeedBottomSheet`: 560dp max, centred on the content area (offset by
+  `LocalContentStartInset`); scrim still covers the whole window, rail included.
+- Snackbars: 560dp max, centred on the content area, 16dp above the bottom inset; in
+  Expanded the host sits at shell level, not inside the 360dp list pane. Cover unchanged.
+- Big mid-pane states replace list + reader panes in Expanded (rail stays).
+- `LoginScreen`: 440dp column centred both ways off Compact; with the IME up (both panels)
+  it top-aligns, applies `imePadding()`, and brings the focused field + Sign in into view.
+- Tests: sheet and snackbar width/centre at `w933dp` and full width at `w475dp`;
+  `LoginScreenTest` for the 440dp column and Sign in above a forced IME inset;
+  `BigMidPaneStateTest` for the Expanded span.
+
+---
+
+### #144 — Fold 8: document per-layout testing and fold-safe state in CONTRIBUTING `[ ]`
+
+Phase 8 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Capture
+the conventions the Fold 8 work establishes so later UI changes don't regress them.
+Depends on #142 and #143.
+
+**Acceptance criteria**
+- CONTRIBUTING.md pitfalls: forcing a layout in tests (`LocalWindowLayout` vs Robolectric
+  qualifiers such as `w933dp-h704dp-land`), and that fold-surviving state must be hoisted
+  above the layout switch.
+- Any deviation from the spec found while implementing #137–#143 is written back into
+  VISUAL_SPEC.md / FEATURES.md.
+- Documentation-only; no test required.
+
+---
+
 ## To be fleshed out at a later point
 
 - server/config.example.toml isn't fully up to date (missing database group for example)

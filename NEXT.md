@@ -2,7 +2,7 @@
 
 > **Session order lives here.** [TICKETS.md](TICKETS.md) and [BUGS.md](BUGS.md) are flat, ID-ordered backlogs with no priority encoded — this file is the sole source of what to work on next.
 
-**Last updated:** 2026-08-24
+**Last updated:** 2026-11-30
 
 ---
 
@@ -21,6 +21,17 @@
 **Web article rendering**
 
 - **BUG-54** — Article doesn't render correctly (feed.ashelia.xyz #346/feed/2) · web
+
+**Galaxy Z Fold 8 adaptive layout** _(plan: spec/plans/fold8-adaptive-layout-implementation.md; one PR per item, in order)_
+
+- **#137** — Window-layout class + edge-to-edge inset fixes · android
+- **#138** — Open article as VM state + `ArticleStore.observeArticle` · shared + clients
+- **#139** — Navigation rail + centred Feeds / Settings column · android
+- **#140** — List-detail Unread / All on the inner screen (NAV-3, NAV-4, FEED-9, READ-6) · android
+- **#141** — Hide / show the article list beside the reader (NAV-6) · android
+- **#142** — State survives fold / unfold / rotate (NAV-5) + reader font-size picker · android + shared
+- **#143** — Sheets, snackbars, big states and login on the inner screen _(only needs #139)_ · android
+- **#144** — Document per-layout testing and fold-safe state in CONTRIBUTING · android
 
 ---
 
