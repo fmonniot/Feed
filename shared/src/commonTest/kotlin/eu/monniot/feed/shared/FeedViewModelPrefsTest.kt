@@ -77,6 +77,21 @@ class FeedViewModelPrefsTest {
         vm.close()
     }
 
+    // READ-3 (#142): the reader's Aa popover offers 14..24, and the Settings control the same
+    // range; whatever reaches the VM is clamped so prefs.fontSize (which the open reader renders
+    // from) can never leave it.
+    @Test
+    fun updateFontSizeClampsToSupportedRange() = runTest {
+        val (vm, userPrefs) = makeVmWithPrefs(this)
+        vm.updateFontSize(99)
+        assertEquals(24, vm.prefs.value.fontSize)
+        assertEquals(24, userPrefs.snapshot().fontSize)
+        vm.updateFontSize(3)
+        assertEquals(14, vm.prefs.value.fontSize)
+        assertEquals(14, userPrefs.snapshot().fontSize)
+        vm.close()
+    }
+
     // -----------------------------------------------------------------------
     // updateDensity → prefs flow updates
     // -----------------------------------------------------------------------

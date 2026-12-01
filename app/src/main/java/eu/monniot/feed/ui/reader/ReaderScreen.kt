@@ -22,14 +22,17 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -409,12 +412,23 @@ const val READER_BACK_TAG = "reader_back"
 /** Test tag on the hide / show list button (SideBySide only, when a toggle is wired). */
 const val READER_TOGGLE_LIST_TAG = "reader_toggle_list"
 
+/** Test tag on the `Aa` font-size button in the reader's top-bar cluster. */
+const val READER_FONT_SIZE_BUTTON_TAG = "reader_font_size_button"
+
 /**
  * Article reader. [AdaptiveShellContent] draws it over the shell (Compact), in place of the
  * list inside the pane (Medium) or beside the list (Expanded), per [variant].
  *
  * @param article   the article to display
- * @param fontSize  body font size in sp (from [UserPrefs.Snapshot.fontSize])
+ * @param fontSize  body font size in sp (from [UserPrefs.Snapshot.fontSize]); the body renders
+ *                  at exactly this value, so there is no local copy to lose on a fold (READ-3/4).
+ * @param onFontSizeChange called with the value picked in the `Aa` popover
+ *                  ([FONT_SIZE_OPTIONS]); the host persists it (`FeedViewModel.updateFontSize`)
+ *                  and passes the new value back as [fontSize].
+ * @param scrollState the body's scroll position. Hoisted by the shell (keyed by article id,
+ *                  saveable) so a fold / rotation keeps the reading position; the default is local.
+ * @param fontPickerOpen whether the `Aa` popover is open. Same story: the shell hoists it so it
+ *                  survives a layout change; the default is a per-reader `rememberSaveable`.
  * @param onBack    called when the back button is tapped, or on the system back
  *                  gesture/button (see [BackHandler]). Unused by [ReaderVariant.SideBySide],
  *                  which has no back affordance and leaves system back to the host.
@@ -434,12 +448,15 @@ fun ReaderScreen(
     article: ArticleItem,
     fontSize: Int,
     onBack: () -> Unit,
+    onFontSizeChange: (Int) -> Unit = {},
     onMarkAsUnread: () -> Unit = {},
     onOpenExternally: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     variant: ReaderVariant = ReaderVariant.Push,
     onToggleList: (() -> Unit)? = null,
     listHidden: Boolean = false,
+    scrollState: ScrollState = rememberScrollState(),
+    fontPickerOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
 ) {
     val colors = LocalFeedColors.current
     val typography = LocalFeedTypography.current
@@ -451,11 +468,11 @@ fun ReaderScreen(
     // Handle the system back gesture/button too, not just the top-bar back tap, so
     // the selection-clearing in onBack always runs. Not in SideBySide: there the list is
     // on screen, so system back keeps its normal meaning and never clears the selection.
-    BackHandler(enabled = variant != ReaderVariant.SideBySide, onBack = onBack)
-
-    // Font-size cycling: 14 → 18 → 22 → 14 …
-    val fontSizeSteps = listOf(14, 18, 22)
-    var currentFontSize by remember(fontSize) { mutableIntStateOf(fontSize) }
+    // One handler for both so the order is deterministic: an open font-size popover swallows back
+    // first (in SideBySide too, where it is the only thing back may close).
+    BackHandler(enabled = variant != ReaderVariant.SideBySide || fontPickerOpen.value) {
+        if (fontPickerOpen.value) fontPickerOpen.value = false else onBack()
+    }
 
     val bodySegments = remember(article.description, colors.accent, article.url) {
         htmlToContentSegments(
@@ -465,208 +482,220 @@ fun ReaderScreen(
         )
     }
 
-    Column(
+    // The Box is the popover's anchor: it is the reader's own bounds (the whole screen when
+    // pushed, the reader pane beside the list), so the popover lands on the pane's top-right.
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.bg),
     ) {
-        // ---- Sticky top bar ----
-        ReaderTopBar(
-            feedName = article.feedTitle ?: "Back",
-            onBack = onBack,
-            variant = variant,
-            onToggleList = onToggleList,
-            listHidden = listHidden,
-            onCycleFontSize = {
-                val idx = fontSizeSteps.indexOf(currentFontSize)
-                val next = if (idx < 0 || idx >= fontSizeSteps.lastIndex) 0 else idx + 1
-                currentFontSize = fontSizeSteps[next]
-            },
-            onMarkAsUnread = onMarkAsUnread,
-            onOpenExternally = { openExternally(article.url) },
-        )
-
-        // ---- Scrollable body ----
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = if (pane) 32.dp else 24.dp,
-                    end = if (pane) 32.dp else 24.dp,
-                    bottom = if (pane) 56.dp else 80.dp,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // The text column: uncapped when pushed over the whole shell, capped at 600dp and
-            // centred in the pane variants. The same node in every variant, so the body keeps
-            // its composition position when the variant changes (a fold).
-            Column(
-                modifier = Modifier
-                    .widthIn(max = if (pane) READER_TEXT_COLUMN_MAX_WIDTH else Dp.Infinity)
-                    .fillMaxWidth()
-                    .testTag(READER_TEXT_COLUMN_TAG),
-            ) {
-            Spacer(modifier = Modifier.height(if (pane) 32.dp else 24.dp))
-
-            // Meta line: sans 10.5sp uppercase 0.08em ink3
-            val metaParts = buildList {
-                article.feedTitle?.let { add(it) }
-                article.author?.let { add(it) }
-                if (article.pubDate.isNotBlank()) add(article.pubDate)
-            }
-            if (metaParts.isNotEmpty()) {
-                Text(
-                    text = metaParts.joinToString(" · ").uppercase(),
-                    style = typography.eyebrow.copy(
-                        fontSize = 10.5.sp,
-                        color = colors.ink3,
-                        letterSpacing = 0.08.sp,
-                    ),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // H1: serif 26sp/500 1.15 −0.02em ink
-            Text(
-                text = article.title,
-                style = TextStyle(
-                    fontFamily = SourceSerif4,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 26.sp,
-                    lineHeight = (26 * 1.15).sp,
-                    letterSpacing = (-0.02).sp,
-                    color = colors.ink,
-                ),
+        Column(modifier = Modifier.fillMaxSize()) {
+            // ---- Sticky top bar ----
+            ReaderTopBar(
+                feedName = article.feedTitle ?: "Back",
+                onBack = onBack,
+                variant = variant,
+                onToggleList = onToggleList,
+                listHidden = listHidden,
+                onOpenFontSizePicker = { fontPickerOpen.value = !fontPickerOpen.value },
+                onMarkAsUnread = onMarkAsUnread,
+                onOpenExternally = { openExternally(article.url) },
             )
 
-            // Dek: serif italic 16sp/1.5 ink2, 22dp below H1
-            val dek = article.excerpt
-            if (dek.isNotBlank()) {
-                Spacer(modifier = Modifier.height(22.dp))
+            // ---- Scrollable body ----
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(
+                        start = if (pane) 32.dp else 24.dp,
+                        end = if (pane) 32.dp else 24.dp,
+                        bottom = if (pane) 56.dp else 80.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // The text column: uncapped when pushed over the whole shell, capped at 600dp and
+                // centred in the pane variants. The same node in every variant, so the body keeps
+                // its composition position when the variant changes (a fold).
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = if (pane) READER_TEXT_COLUMN_MAX_WIDTH else Dp.Infinity)
+                        .fillMaxWidth()
+                        .testTag(READER_TEXT_COLUMN_TAG),
+                ) {
+                Spacer(modifier = Modifier.height(if (pane) 32.dp else 24.dp))
+
+                // Meta line: sans 10.5sp uppercase 0.08em ink3
+                val metaParts = buildList {
+                    article.feedTitle?.let { add(it) }
+                    article.author?.let { add(it) }
+                    if (article.pubDate.isNotBlank()) add(article.pubDate)
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" · ").uppercase(),
+                        style = typography.eyebrow.copy(
+                            fontSize = 10.5.sp,
+                            color = colors.ink3,
+                            letterSpacing = 0.08.sp,
+                        ),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                // H1: serif 26sp/500 1.15 −0.02em ink
                 Text(
-                    text = dek,
+                    text = article.title,
                     style = TextStyle(
                         fontFamily = SourceSerif4,
-                        fontWeight = FontWeight.Normal,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 16.sp,
-                        lineHeight = (16 * 1.5).sp,
-                        letterSpacing = 0.sp,
-                        color = colors.ink2,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 26.sp,
+                        lineHeight = (26 * 1.15).sp,
+                        letterSpacing = (-0.02).sp,
+                        color = colors.ink,
                     ),
                 )
-            }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Link-rot inline reader note (ERR-9): shown when the article's link returned 4xx.
-            val linkStatus = article.linkStatus
-            if (linkStatus != null && linkStatus in 400..499) {
-                val articleUrl = article.url
-                val waybackUrl = "https://web.archive.org/web/*/$articleUrl"
-                val linkRotMessage = buildAnnotatedString {
-                    append("The original page at $articleUrl now returns $linkStatus. You're reading the cached copy from ${article.pubDate}. ")
-                    withLink(
-                        LinkAnnotation.Url(
-                            url = waybackUrl,
-                            styles = TextLinkStyles(
-                                style = SpanStyle(
-                                    color = colors.accent,
-                                    textDecoration = TextDecoration.Underline,
-                                )
-                            )
-                        )
-                    ) {
-                        append("Try Wayback ↗")
-                    }
-                }
-                InlineReaderNote(tone = FeedTone.Warn, message = linkRotMessage)
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            // Body: serif, user-configured font size, 1.65 line-height
-            // Justified (#110): improves visual rag/readability consistency for flowing
-            // body copy. No hyphenation is introduced — Compose's Justify wraps at word
-            // boundaries and only stretches inter-word spacing.
-            // Uses modern Text composable — LinkAnnotation.Url handles link clicks.
-            //
-            // Rendered as an ordered list of segments (BUG-50) rather than a single
-            // AnnotatedString/Text, so inline <img> elements can be rendered with Coil's
-            // AsyncImage in their original document position, alongside text segments.
-            bodySegments.forEach { segment ->
-                when (segment) {
-                    is ContentSegment.Text -> {
-                        Text(
-                            text = segment.annotatedString,
-                            style = TextStyle(
-                                fontFamily = SourceSerif4,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = currentFontSize.sp,
-                                lineHeight = (currentFontSize * 1.65).sp,
-                                letterSpacing = 0.sp,
-                                color = colors.ink,
-                                textAlign = TextAlign.Justify,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    is ContentSegment.Image -> {
-                        AsyncImage(
-                            model = segment.src,
-                            contentDescription = segment.alt.ifBlank { null },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            contentScale = ContentScale.FillWidth,
-                        )
-                    }
-                }
-            }
-
-            // Footer: 28dp below body, 18dp top padding, 1px top border, sans 11sp ink3
-            Spacer(modifier = Modifier.height(28.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        drawLine(
-                            color = borderColor,
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, 0f),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                    },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 18.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                // Dek: serif italic 16sp/1.5 ink2, 22dp below H1
+                val dek = article.excerpt
+                if (dek.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(22.dp))
                     Text(
-                        text = article.url,
+                        text = dek,
                         style = TextStyle(
-                            fontFamily = IbmPlexSans,
+                            fontFamily = SourceSerif4,
                             fontWeight = FontWeight.Normal,
-                            fontSize = 11.sp,
-                            color = colors.ink3,
-                            textDecoration = TextDecoration.Underline,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 16.sp,
+                            lineHeight = (16 * 1.5).sp,
+                            letterSpacing = 0.sp,
+                            color = colors.ink2,
                         ),
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clickable { openExternally(article.url) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
-            }
 
-            }
+                Spacer(modifier = Modifier.height(24.dp))
 
-            // The reader is drawn full-screen over the shell with no tab bar below it, so
-            // nothing else clears the navigation bar: end the scroll content above it.
-            Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                // Link-rot inline reader note (ERR-9): shown when the article's link returned 4xx.
+                val linkStatus = article.linkStatus
+                if (linkStatus != null && linkStatus in 400..499) {
+                    val articleUrl = article.url
+                    val waybackUrl = "https://web.archive.org/web/*/$articleUrl"
+                    val linkRotMessage = buildAnnotatedString {
+                        append("The original page at $articleUrl now returns $linkStatus. You're reading the cached copy from ${article.pubDate}. ")
+                        withLink(
+                            LinkAnnotation.Url(
+                                url = waybackUrl,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(
+                                        color = colors.accent,
+                                        textDecoration = TextDecoration.Underline,
+                                    )
+                                )
+                            )
+                        ) {
+                            append("Try Wayback ↗")
+                        }
+                    }
+                    InlineReaderNote(tone = FeedTone.Warn, message = linkRotMessage)
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                // Body: serif, user-configured font size, 1.65 line-height
+                // Justified (#110): improves visual rag/readability consistency for flowing
+                // body copy. No hyphenation is introduced — Compose's Justify wraps at word
+                // boundaries and only stretches inter-word spacing.
+                // Uses modern Text composable — LinkAnnotation.Url handles link clicks.
+                //
+                // Rendered as an ordered list of segments (BUG-50) rather than a single
+                // AnnotatedString/Text, so inline <img> elements can be rendered with Coil's
+                // AsyncImage in their original document position, alongside text segments.
+                bodySegments.forEach { segment ->
+                    when (segment) {
+                        is ContentSegment.Text -> {
+                            Text(
+                                text = segment.annotatedString,
+                                style = TextStyle(
+                                    fontFamily = SourceSerif4,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = fontSize.sp,
+                                    lineHeight = (fontSize * 1.65).sp,
+                                    letterSpacing = 0.sp,
+                                    color = colors.ink,
+                                    textAlign = TextAlign.Justify,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        is ContentSegment.Image -> {
+                            AsyncImage(
+                                model = segment.src,
+                                contentDescription = segment.alt.ifBlank { null },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                contentScale = ContentScale.FillWidth,
+                            )
+                        }
+                    }
+                }
+
+                // Footer: 28dp below body, 18dp top padding, 1px top border, sans 11sp ink3
+                Spacer(modifier = Modifier.height(28.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            drawLine(
+                                color = borderColor,
+                                start = Offset(0f, 0f),
+                                end = Offset(size.width, 0f),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = article.url,
+                            style = TextStyle(
+                                fontFamily = IbmPlexSans,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 11.sp,
+                                color = colors.ink3,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clickable { openExternally(article.url) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                }
+
+                // The reader is drawn full-screen over the shell with no tab bar below it, so
+                // nothing else clears the navigation bar: end the scroll content above it.
+                Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            }
+        }
+
+        if (fontPickerOpen.value) {
+            FontSizePickerPopover(
+                current = fontSize,
+                onSelect = { value ->
+                    // Picking sets the global preference and closes the popover immediately (SET-3).
+                    onFontSizeChange(value)
+                    fontPickerOpen.value = false
+                },
+                onDismiss = { fontPickerOpen.value = false },
+            )
         }
     }
 }
@@ -693,7 +722,7 @@ fun ReaderScreen(
 fun ReaderTopBar(
     feedName: String,
     onBack: () -> Unit,
-    onCycleFontSize: () -> Unit,
+    onOpenFontSizePicker: () -> Unit,
     onMarkAsUnread: () -> Unit = {},
     onOpenExternally: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -785,7 +814,13 @@ fun ReaderTopBar(
             // Right cluster: ↩ / Aa / ↗
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TopBarButton(label = "↩", onClick = onMarkAsUnread)
-                TopBarButton(label = "Aa", onClick = onCycleFontSize)
+                TopBarButton(
+                    label = "Aa",
+                    onClick = onOpenFontSizePicker,
+                    modifier = Modifier
+                        .semantics { contentDescription = "Font size" }
+                        .testTag(READER_FONT_SIZE_BUTTON_TAG),
+                )
                 TopBarButton(label = "↗ Open", onClick = onOpenExternally)
             }
         }

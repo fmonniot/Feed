@@ -15,9 +15,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -205,22 +207,26 @@ fun SubscriptionsScreenContent(
     val snackbarHostState = shellSnackbarHost ?: remember { SnackbarHostState() }
 
     // Dialog / sheet state
-    var showAddDialog by remember { mutableStateOf(false) }
-    var feedForRename by remember { mutableStateOf<FeedUiItem?>(null) }
-    var feedForDelete by remember { mutableStateOf<FeedUiItem?>(null) }
-    var feedForInterval by remember { mutableStateOf<FeedUiItem?>(null) }
-    var feedForUrlChange by remember { mutableStateOf<FeedUiItem?>(null) }
-    var feedForMove by remember { mutableStateOf<FeedUiItem?>(null) }
-    var categoryForRename by remember { mutableStateOf<Category?>(null) }
-    var categoryForDelete by remember { mutableStateOf<Category?>(null) }
-    var showNewCategoryDialog by remember { mutableStateOf(false) }
+    // Saveable (NAV-5, #142): a sheet that is open when the device folds / rotates is still open
+    // afterwards. The ones that hold a feed or category keep its *id* and resolve it from the live
+    // list (so a feed that vanished meanwhile just closes the sheet); the rest are plain flags.
+    // (Text typed into a sheet is the sheet's own state and starts over.)
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var feedForRename by rememberSavedItem(feeds) { it.id }
+    var feedForDelete by rememberSavedItem(feeds) { it.id }
+    var feedForInterval by rememberSavedItem(feeds) { it.id }
+    var feedForUrlChange by rememberSavedItem(feeds) { it.id }
+    var feedForMove by rememberSavedItem(feeds) { it.id }
+    var categoryForRename by rememberSavedItem(categories) { it.id }
+    var categoryForDelete by rememberSavedItem(categories) { it.id }
+    var showNewCategoryDialog by rememberSaveable { mutableStateOf(false) }
     // SUBS-10: set when the New-category sheet was opened from the Move sheet's
     // "+ New category…" link, so we can move this feed into the newly created
     // category in one step (null when opened from the app-bar overflow).
-    var feedPendingCreateMove by remember { mutableStateOf<FeedUiItem?>(null) }
+    var feedPendingCreateMove by rememberSavedItem(feeds) { it.id }
 
     // Accordion state: which feed IDs have their accordion expanded
-    var expandedFeedIds by remember { mutableStateOf(setOf<Int>()) }
+    var expandedFeedIds by rememberSaveable { mutableStateOf(setOf<Int>()) }
 
     // Reset-on-consume: immediately acknowledge so the parent resets to false,
     // enabling the next tap to produce a fresh false→true transition.
@@ -505,5 +511,31 @@ fun SubscriptionsScreenContent(
             onConfirm = { reassignTo -> onDeleteCategory(category.id, reassignTo) },
             onDismiss = { categoryForDelete = null },
         )
+    }
+}
+
+/**
+ * A saveable "which item is this sheet about" slot: saves only the item's [idOf] (an `Int`, always
+ * Bundle-safe) and resolves it against the current [items] on every read, so the slot is `null`
+ * once the item is gone. Used as a property delegate, `var feedForRename by rememberSavedItem(feeds) { it.id }`.
+ */
+@Composable
+private fun <T> rememberSavedItem(items: List<T>, idOf: (T) -> Int): SavedItemSlot<T> {
+    val savedId = rememberSaveable { mutableStateOf(NO_ITEM_ID) }
+    return remember(items) { SavedItemSlot(savedId, items, idOf) }
+}
+
+private const val NO_ITEM_ID = Int.MIN_VALUE
+
+private class SavedItemSlot<T>(
+    private val savedId: MutableState<Int>,
+    private val items: List<T>,
+    private val idOf: (T) -> Int,
+) {
+    operator fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T? =
+        savedId.value.takeIf { it != NO_ITEM_ID }?.let { id -> items.firstOrNull { idOf(it) == id } }
+
+    operator fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T?) {
+        savedId.value = value?.let(idOf) ?: NO_ITEM_ID
     }
 }

@@ -244,6 +244,13 @@ fun MainTabShell(
     // Open article = VM state, not a route: non-null means a reader is showing. Resolved by
     // id (not from the article list's page window) so it survives tab switches and folds.
     val selectedArticle by viewModel.selectedArticle.collectAsStateWithLifecycle()
+    // The id, not selectedArticle?.id: it is the VM's own StateFlow (always current), so the
+    // per-article saved state below never sees a transient null while the article re-resolves.
+    val selectedArticleId by viewModel.selectedArticleId.collectAsStateWithLifecycle()
+    // Fold-surviving UI state (NAV-5, #142): list positions, reader scroll, popover / sheet
+    // flags, hidden list. Created here, above every layout-dependent branch, so a fold looks it
+    // up at the same position and it is restored instead of reset. See [ShellState].
+    val shell = rememberShellState(selectedArticleId)
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
 
     // #108: the "N total" subtitle must reflect the FULL count matching the
@@ -252,11 +259,12 @@ fun MainTabShell(
     // aggregate `totalCount` flow, mirroring the web client's ArticleList header.
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
 
-    // Hoisted state: the "Add feed" dialog can be opened from the app bar action
-    var showAddFeedDialog by remember { mutableStateOf(false) }
+    // Hoisted state: the "Add feed" dialog can be opened from the app bar action. Saveable (via
+    // [shell]) so a sheet that is open when the device folds is still open afterwards.
+    var showAddFeedDialog by shell.showAddFeedDialog
     // #124: app-bar overflow → "+ New category…" sheet, same reset-on-consume
     // hoisting as showAddFeedDialog above.
-    var showNewCategorySheet by remember { mutableStateOf(false) }
+    var showNewCategorySheet by shell.showNewCategorySheet
 
     // #134: Feeds-tab search is a full-screen mode. When active, the Feeds
     // topBar swaps its "Feeds" title header for FeedsSearchTopBar (back ‹ +
@@ -286,7 +294,7 @@ fun MainTabShell(
 
     // Ticket #9: "Mark all as read" — confirmation dialog gated by unreadCount
     // (see shouldConfirmMarkAllAsRead / MARK_ALL_READ_CONFIRM_THRESHOLD).
-    var showMarkAllReadDialog by remember { mutableStateOf(false) }
+    var showMarkAllReadDialog by shell.showMarkAllReadDialog
     val onMarkAllAsReadRequested: () -> Unit = {
         if (shouldConfirmMarkAllAsRead(unreadCount)) {
             showMarkAllReadDialog = true
@@ -295,10 +303,11 @@ fun MainTabShell(
         }
     }
 
-    // NAV-6: hide the list pane beside the reader (Expanded only). Hoisted here, above the
-    // layout switch, and saveable so it survives tab switches, folds and recreation; the shell
-    // ignores it in any layout / state where the list can't be hidden.
-    var listHidden by rememberSaveable { mutableStateOf(false) }
+    // NAV-6: hide the list pane beside the reader (Expanded only). Part of [shell], so it survives
+    // tab switches, folds and recreation; the shell ignores it in any layout / state where the
+    // list can't be hidden. Deliberately not reset on logout: it is inert without a selection and
+    // logout clears the selection.
+    var listHidden by shell.listHidden
 
     AdaptiveShellContent(
         layout = LocalWindowLayout.current,
@@ -311,7 +320,10 @@ fun MainTabShell(
             ReaderScreen(
                 article = article,
                 fontSize = prefs.fontSize,
+                onFontSizeChange = { viewModel.updateFontSize(it) },
                 onBack = { viewModel.closeArticle() },
+                scrollState = shell.readerScrollState,
+                fontPickerOpen = shell.fontPickerOpen,
                 onMarkAsUnread = { viewModel.markAsUnread(article.id) },
                 variant = variant,
                 onToggleList = listToggle?.onToggle,
@@ -452,6 +464,7 @@ fun MainTabShell(
                     onFirstRunImportOpml = { tabNavController.navigate(TabDestination.Settings.route) },
                     onBrowseAll = { tabNavController.navigate(TabDestination.All.route) },
                     initialFilter = eu.monniot.feed.ui.feed.ArticleFilter.Unread,
+                    listState = shell.unreadListState,
                 )
             }
             composable(TabDestination.All.route) {
@@ -461,6 +474,7 @@ fun MainTabShell(
                     onFirstRunPasteUrl = { tabNavController.navigate(TabDestination.Feeds.route) },
                     onFirstRunImportOpml = { tabNavController.navigate(TabDestination.Settings.route) },
                     initialFilter = eu.monniot.feed.ui.feed.ArticleFilter.All,
+                    listState = shell.allListState,
                 )
             }
             composable(TabDestination.Feeds.route) {
