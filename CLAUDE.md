@@ -54,6 +54,14 @@ Covers `SessionManager`, `ServerUrlStore.normalizeServerUrl`, `RelativeTime`, an
 
 Confirm 0 failures.
 
+**Build-logic tests** (`buildSrc/`, e.g. the Android `versionCode` derivation):
+
+```sh
+./gradlew -p buildSrc test
+```
+
+Confirm 0 failures.
+
 **All at once from the repo root:**
 
 ```sh

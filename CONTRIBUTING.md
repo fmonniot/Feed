@@ -125,9 +125,30 @@ key (required before any Play Store / F-Droid / direct-APK distribution):
    ```
 
    With `app/keystore.properties` present, the resulting APK is signed with
-   the production key. For CI, populate the same four values from secrets
-   (e.g. write them into `app/keystore.properties` as a build step, or decode
-   a base64-encoded keystore file into place) before invoking this task.
+   the production key.
+
+4. **Let CI sign releases.** [.github/workflows/release-apk.yml](.github/workflows/release-apk.yml)
+   runs when a GitHub release is published, builds the signed APK and attaches
+   it to the release as `feed-vX.Y.Z.apk`, where Obtainium (or a similar tool)
+   can pick it up. To backfill an older release, run the workflow by hand with
+   that release's tag. The workflow reads four repository secrets
+   (Settings › Secrets and variables › Actions):
+
+   | Secret | Value |
+   |---|---|
+   | `ANDROID_KEYSTORE_BASE64` | `base64 -i ~/.android/feed-release.keystore` (one line) |
+   | `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+   | `ANDROID_KEY_ALIAS` | the key alias (e.g. `feed-release`) |
+   | `ANDROID_KEY_PASSWORD` | the key password |
+
+   If a secret is missing or the APK ends up debug-signed, the job fails
+   instead of publishing an APK that can't update the installed app.
+
+The `versionCode` is derived from the version name
+(`major * 1_000_000 + minor * 1_000 + patch`, see
+[buildSrc/src/main/kotlin/VersionCode.kt](buildSrc/src/main/kotlin/VersionCode.kt)),
+so every release can install over the previous one. Run its tests with
+`./gradlew -p buildSrc test`.
 
 ### Web client
 

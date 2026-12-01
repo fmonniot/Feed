@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'buildSrc/**'
       - 'shared/**'
       - 'server/**'
       - 'build.gradle.kts'
@@ -74,3 +75,7 @@ jobs:
         # minimise the per-test resource accumulation tracked in ticket #96).
         # Add -PtestDiag=true to revive the TestDiag flaky-timeout instrumentation.
         run: ./gradlew testDebugUnitTest ${{ steps.server-binary.outputs.cache-hit == 'true' && '-PskipServerBuild' || '' }}
+
+      - name: Run build-logic tests
+        # buildSrc/ (e.g. the versionCode derivation) isn't covered by the app's tests.
+        run: ./gradlew -p buildSrc test
