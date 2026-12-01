@@ -2167,7 +2167,7 @@ landed, so no contract case was added.
 
 ---
 
-### #139 — Fold 8: navigation rail + centred Feeds / Settings column `[ ]`
+### #139 — Fold 8: navigation rail + centred Feeds / Settings column `[x]`
 
 Phase 3 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). From
 600dp up, the bottom tab bar becomes a 76dp left navigation rail, and Feeds / Settings
@@ -2185,6 +2185,20 @@ render as a 640dp centred column (VISUAL_SPEC §Mobile (Android) · Inner screen
 - Tests: `AdaptiveShellRailTest` (rail vs tab bar per layout, active styling, destination
   switching); Robolectric at `w933dp-h704dp-land` and `w704dp-h933dp-port` for the column
   width, centring and hairlines. Visual comparison against the story-board artboards.
+
+**Implementation note:** new `ui/shell/FeedNavRail.kt` holds `FeedNavRail` and the shared
+`RowScope.NavDestinationItem` (the Material `NavigationBarItem` styling the tab bar already
+had, now used by both chromes, tagged `nav_item_<route>`); new `ui/shell/CenteredColumnPane.kt`
+holds the 640dp column wrapper. `AdaptiveShellContent` is now one `Row { rail?; Box { Pane >
+Scaffold > content() } }` in every layout (only the rail and the tab bar slot are
+conditional), and provides `LocalContentStartInset = NavRailWidth` under the rail. The column
+is applied by the shell around header + body (not per screen) when the route is Feeds or
+Settings and the layout is not Compact. In rail mode the content area gets the navigation-bar
+bottom inset (Compact still gets it from the tab bar, never both). The reader is still the
+interim overlay, now confined to the area right of the rail, and a rail tap while it is open
+closes it first; #140 replaces it at the `readerCoversShell` branch. The wordmark reuses
+`FeedWordmark` at 15sp (tracking -0.02em rather than the story board's -0.01em). Story-board
+visual comparison (`paper-inner-landscape` / `paper-inner-portrait`) is pending on a device.
 
 ---
 

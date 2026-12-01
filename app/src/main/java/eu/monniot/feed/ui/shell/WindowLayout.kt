@@ -43,7 +43,8 @@ val NavRailWidth: Dp = 76.dp
 val LocalWindowLayout = compositionLocalOf { WindowLayout.Compact }
 
 /**
- * Start inset of the content area: [NavRailWidth] when the rail is shown, 0 otherwise.
+ * Start inset of the content area: [NavRailWidth] under the rail (provided by AdaptiveShellContent
+ * on Medium / Expanded), 0 otherwise.
  * Lets sheets and snackbars centre on the content area right of the rail. Defaults to 0.dp.
  */
 val LocalContentStartInset = compositionLocalOf { 0.dp }
@@ -58,7 +59,8 @@ fun ProvideWindowLayout(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val widthDp = with(density) { widthPx.toDp() }.value.toInt()
     val layout = windowLayoutFor(widthDp)
-    // The rail itself arrives in #139; until then no layout reserves a start inset.
+    // Only the area right of the rail has a start inset: AdaptiveShellContent re-provides
+    // NavRailWidth there (#139). Outside the shell (login) there is no rail, so 0.dp.
     val startInset = 0.dp
     CompositionLocalProvider(
         LocalWindowLayout provides layout,
