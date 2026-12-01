@@ -128,20 +128,25 @@ function EdMTabBar({ tab, setTab }) {
 //                   Expanded width): text column capped at 600dp and centred. Pass
 //                   `onBack` for the Medium single-pane push (shows ‹ feed); omit it
 //                   for the Expanded list-detail reader, where the list is already
-//                   on screen and the top bar just names the feed.
-function EdMReaderScreen({ article, fontSize, onBack, topInset = FOLD_TOP_COVER, isUnread = false, onMarkUnread = null, variant = 'push' }) {
+//                   on screen and the top bar just names the feed. The Expanded
+//                   reader also gets `onToggleList` (the ⇤ / ⇥ hide-list button)
+//                   and drops the top bar's bottom hairline: it would sit at a
+//                   different height from the list header's and read as a step.
+function EdMReaderScreen({ article, fontSize, onBack, topInset = FOLD_TOP_COVER, isUnread = false, onMarkUnread = null, variant = 'push',
+  onToggleList = null, listHidden = false }) {
   const ED_C = React.useContext(EdThemeContext);
   const feed = FEED_BY_ID[article.feed];
   const [fsOpen, setFsOpen] = React.useState(false);
   const [size, setSize] = React.useState(fontSize);
   React.useEffect(() => setSize(fontSize), [fontSize]);
+  const sideBySide = variant === 'pane' && !onBack;
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: ED_C.bg, position: 'relative' }}>
       {/* sticky reader header */}
       <div style={{
         padding: `${topInset + 10}px 16px 10px`,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        background: ED_C.bg, borderBottom: `1px solid ${ED_C.border}`,
+        background: ED_C.bg, borderBottom: sideBySide ? 'none' : `1px solid ${ED_C.border}`,
         fontFamily: edUiFont,
       }}>
         {onBack ? (
@@ -150,7 +155,15 @@ function EdMReaderScreen({ article, fontSize, onBack, topInset = FOLD_TOP_COVER,
             color: ED_C.accent, fontSize: 14, padding: '4px 6px',
           }}>‹ {feed.name}</button>
         ) : (
-          <span style={{ color: ED_C.ink2, fontSize: 14, padding: '4px 6px' }}>{feed.name}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            {onToggleList ? (
+              <button onClick={onToggleList} aria-label={listHidden ? 'Show list' : 'Hide list'}
+                title={listHidden ? 'Show list' : 'Hide list'} style={edMIconBtn(ED_C)}>
+                {listHidden ? '⇥' : '⇤'}
+              </button>
+            ) : null}
+            <span style={{ color: ED_C.ink2, fontSize: 14, padding: '4px 6px' }}>{feed.name}</span>
+          </div>
         )}
         <div style={{ display: 'flex', gap: 4 }}>
           {onMarkUnread ? (

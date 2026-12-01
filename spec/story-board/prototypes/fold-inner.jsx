@@ -17,6 +17,7 @@ const FOLD_RAIL_W = 76;          // navigation rail
 const FOLD_LIST_W = 360;         // article list pane (Expanded)
 const FOLD_COL_MAX = 640;        // Feeds / Settings column
 const FOLD_EXPANDED_MIN = 840;   // window width at which list-detail kicks in
+const FOLD_WORDMARK_NUDGE = 13;   // drops the 15px rail wordmark onto the 30px page title's baseline
 
 const FOLD_TWEAK_DEFAULT = {
   density: 'regular', viewMode: 'list', fontSize: 18,
@@ -39,14 +40,19 @@ function FoldRail({ tab, setTab, topInset, bottomInset }) {
     <div style={{
       flex: `0 0 ${FOLD_RAIL_W}px`, width: FOLD_RAIL_W, height: '100%', boxSizing: 'border-box',
       background: ED_C.panel, borderRight: `1px solid ${ED_C.border}`,
-      paddingTop: topInset + 14, paddingBottom: bottomInset + 14,
-      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+      paddingTop: topInset + 14, paddingBottom: bottomInset + 14, position: 'relative',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
       fontFamily: edUiFont,
     }}>
-      {/* brand mark — the sidebar "Feed." wordmark, small */}
+      {/* brand mark — the sidebar "Feed." wordmark, small, pinned to the top. Nudged
+          down so it sits on the page title's baseline: "Feed." and "Unread" / "Feeds" /
+          "Settings" read as one line across the rail edge. The destinations below are
+          centred vertically (thumb reach with the unfolded phone held in two hands). */}
       <div style={{
+        position: 'absolute', left: 0, right: 0, top: topInset + 14 + FOLD_WORDMARK_NUDGE,
         fontFamily: edSerifFont, fontSize: 15, fontWeight: 500, letterSpacing: '-.01em',
-        color: ED_C.ink, display: 'flex', alignItems: 'baseline', gap: 1, marginBottom: 22,
+        color: ED_C.ink, display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 1,
+        lineHeight: 1,
       }}>
         Feed<span style={{ width: 2.5, height: 2.5, borderRadius: '50%', background: ED_C.accent, display: 'inline-block' }} />
       </div>
@@ -112,14 +118,19 @@ function FoldReaderEmpty() {
   );
 }
 
-// Feeds / Settings: one centred reading-width column beside the rail.
-function FoldColumn({ children }) {
+// Feeds / Settings: one centred reading-width column beside the rail. The side
+// hairlines only appear when the pane is wider than the column (Expanded): with no
+// gutter (Medium, 628dp pane) the left one would double the rail's border and the
+// right one would sit on the screen edge.
+function FoldColumn({ children, paneWidth }) {
   const ED_C = React.useContext(EdThemeContext);
+  const gutters = paneWidth > FOLD_COL_MAX;
+  const edge = gutters ? `1px solid ${ED_C.border}` : 'none';
   return (
     <div style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', justifyContent: 'center', background: ED_C.bg }}>
       <div style={{
         width: '100%', maxWidth: FOLD_COL_MAX, height: '100%', boxSizing: 'border-box',
-        borderLeft: `1px solid ${ED_C.border}`, borderRight: `1px solid ${ED_C.border}`,
+        borderLeft: edge, borderRight: edge,
         display: 'flex', flexDirection: 'column',
       }}>{children}</div>
     </div>
@@ -156,7 +167,7 @@ function FoldSnackbar({ text, action, bottomInset }) {
 // the live prototype drives it with its own state.
 function FoldInnerPrototype({
   tweak: tweakProp, setTweak: setTweakProp, fontSize, theme = 'paper',
-  initialTab = 'unread', initialOpenId = null, listSubtitle = null,
+  initialTab = 'unread', initialOpenId = null, initialListHidden = false, listSubtitle = null,
   snackbar = null, bigState = null, subsSheet = null, subsSheetTmp = '', syncing = false,
 }) {
   const ED_C = ED_PALETTES[theme] || ED_PALETTES.paper;
@@ -170,28 +181,38 @@ function FoldInnerPrototype({
 
   const [tab, setTab] = React.useState(initialTab);
   const [openId, setOpenId] = React.useState(initialOpenId);
+  // Expanded only: the reader can take the whole content area (⇤ / ⇥). Kept across
+  // tab switches; ignored on Medium, where the reader already has the pane to itself.
+  const [listHidden, setListHidden] = React.useState(initialListHidden);
   const [loggedIn, setLoggedIn] = React.useState(true);
   const [feeds, setFeeds] = React.useState(FEEDS);
   const [categories, setCategories] = React.useState(() => makeInitialCategories(FEEDS));
-  const [unreadSet, setUnreadSet] = React.useState(() => new Set(ARTICLES.filter(a => a.unread).map(a => a.id)));
+  // Opening an article marks it read (FEED-9); the article seeded open is already read.
+  const [unreadSet, setUnreadSet] = React.useState(() => new Set(ARTICLES.filter(a => a.unread && a.id !== initialOpenId).map(a => a.id)));
   const markAsRead = (id) => setUnreadSet(prev => { const n = new Set(prev); n.delete(id); return n; });
   const markAsUnread = (id) => setUnreadSet(prev => new Set([...prev, id]));
 
   if (!loggedIn) return <FoldLogin />;
 
   const isList = tab === 'unread' || tab === 'all';
-  const articles = tab === 'all' ? ARTICLES : ARTICLES.filter(a => unreadSet.has(a.id));
+  // Expanded keeps the open article in the Unread list (no dot, no ✓) until another
+  // one is opened — the web rule (FEED-9). Medium / cover drop it on return.
+  const articles = tab === 'all' ? ARTICLES
+    : ARTICLES.filter(a => unreadSet.has(a.id) || (expanded && a.id === openId));
   const title = tab === 'all' ? 'All' : 'Unread';
   const subtitle = listSubtitle || (tab === 'all'
     ? `${unreadSet.size} unread · ${ARTICLES.length} total`
-    : `${articles.length} articles`);
+    : `${unreadSet.size} articles`);
   const article = ARTICLES.find(a => a.id === openId);
+  const openArticle = (id) => { setOpenId(id); markAsRead(id); };
   const goTab = (t) => { setTab(t); if (!expanded) setOpenId(null); };
+  const showList = !(expanded && article && listHidden);
 
   const reader = article ? (
     <div style={{ flex: 1, minWidth: 0, height: '100%', position: 'relative' }}>
       <EdMReaderScreen article={article} fontSize={size} variant="pane"
         onBack={expanded ? null : () => setOpenId(null)} topInset={fold.top}
+        onToggleList={expanded ? () => setListHidden(h => !h) : null} listHidden={!showList}
         isUnread={unreadSet.has(article.id)} onMarkUnread={() => markAsUnread(article.id)} />
     </div>
   ) : <FoldReaderEmpty />;
@@ -203,21 +224,21 @@ function FoldInnerPrototype({
     const list = (w) => (
       <FoldListPane title={title} subtitle={subtitle} articles={articles} tweak={tweak}
         unreadSet={unreadSet} markAsRead={markAsRead} selectedId={expanded ? openId : null}
-        onOpen={setOpenId} topInset={fold.top} bottomInset={fold.bottom} width={w} loading={syncing} />
+        onOpen={openArticle} topInset={fold.top} bottomInset={fold.bottom} width={w} loading={syncing} />
     );
     content = expanded
-      ? <React.Fragment>{list(FOLD_LIST_W)}{reader}</React.Fragment>
+      ? <React.Fragment>{showList ? list(FOLD_LIST_W) : null}{reader}</React.Fragment>
       : (article ? reader : list(null));
   } else if (tab === 'subs') {
     content = (
-      <FoldColumn>
+      <FoldColumn paneWidth={fold.width - FOLD_RAIL_W}>
         <SubsMobile feeds={feeds} setFeeds={setFeeds} categories={categories} setCategories={setCategories}
           topInset={fold.top} initialSheet={subsSheet} initialTmp={subsSheetTmp} />
       </FoldColumn>
     );
   } else {
     content = (
-      <FoldColumn>
+      <FoldColumn paneWidth={fold.width - FOLD_RAIL_W}>
         <EdMSettingsScreen topInset={fold.top} tweak={tweak} setTweak={setTweak} onLogout={() => setLoggedIn(false)} />
       </FoldColumn>
     );
@@ -225,7 +246,8 @@ function FoldInnerPrototype({
 
   return (
     <EdThemeContext.Provider value={ED_C}>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', background: ED_C.bg, overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', background: ED_C.bg, overflow: 'hidden',
+        '--fold-content-left': `${FOLD_RAIL_W}px` }}>
         <FoldRail tab={tab} setTab={goTab} topInset={fold.top} bottomInset={fold.bottom} />
         <div style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex' }}>{content}</div>
         {snackbar ? <FoldSnackbar text={snackbar.text} action={snackbar.action} bottomInset={fold.bottom} /> : null}
@@ -237,14 +259,31 @@ function FoldInnerPrototype({
 // ── Login, inner screen ─────────────────────────────────────────────
 // Same screen as the phone login, held to a 440dp column and vertically centred
 // instead of stretching to the panel width (the cover layout would otherwise
-// render an ~890dp-wide form here).
-function FoldLogin({ authError = false }) {
+// render an ~890dp-wide form here). With the keyboard up the column top-aligns
+// and scrolls inside the space left above it, so the fields and Sign in stay
+// visible. FOLD_IME_INNER is a stand-in: the inner IME height was not measured.
+const FOLD_IME_INNER = 300;
+function FoldLogin({ authError = false, keyboard = false }) {
   const T = ED_PALETTES.paper;
+  // Keyboard up: the scroll area runs from under the status bar to the top of the
+  // IME and is scrolled to its end, so the focused password field and Sign in sit
+  // just above the keyboard (Compose: imePadding + verticalScroll + bring-into-view).
+  const scroller = React.useRef(null);
+  React.useEffect(() => { if (keyboard && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [keyboard]);
   return (
-    <div style={{ position: 'absolute', inset: 0, background: T.panel, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ width: '100%', maxWidth: 440, height: '100%' }}>
-        <LoginMobile theme="paper" topInset={FOLD_TOP_INNER} authError={authError} centered />
+    <div style={{ position: 'absolute', inset: 0, background: T.panel }}>
+      <div ref={scroller} style={{ position: 'absolute', left: 0, right: 0,
+        top: keyboard ? FOLD_TOP_INNER : 0, bottom: keyboard ? FOLD_IME_INNER : 0,
+        display: 'flex', justifyContent: 'center', alignItems: 'flex-start', overflow: keyboard ? 'auto' : 'hidden' }}>
+        <div style={{ width: '100%', maxWidth: 440, height: keyboard ? 'auto' : '100%', paddingBottom: keyboard ? 16 : 0 }}>
+          <LoginMobile theme="paper" topInset={keyboard ? 0 : FOLD_TOP_INNER} authError={authError} centered={!keyboard} />
+        </div>
       </div>
+      {keyboard ? (
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: FOLD_IME_INNER, overflow: 'hidden' }}>
+          <AndroidKeyboard />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -252,6 +291,7 @@ function FoldLogin({ authError = false }) {
 // ── Static artboard wrappers ────────────────────────────────────────
 const FoldInnerUnread      = () => <FoldInnerPrototype initialOpenId="a02" />;
 const FoldInnerNoSelection = () => <FoldInnerPrototype />;
+const FoldInnerListHidden  = () => <FoldInnerPrototype initialOpenId="a02" initialListHidden />;
 const FoldInnerFeeds       = () => <FoldInnerPrototype initialTab="subs" />;
 const FoldInnerSettings    = () => <FoldInnerPrototype initialTab="settings" />;
 const FoldInnerMoveSheet   = () => (
@@ -317,14 +357,14 @@ function FoldSizeClassKey() {
       <FoldKeyTable head={['Width', 'Where', 'Navigation', 'Content']} rows={[
         ['< 600dp · Compact', 'Cover 475×751', 'Bottom tab bar', 'One pane. Reader pushes over the list and hides the bar.'],
         ['600–839dp · Medium', 'Inner portrait 704×933', 'Nav rail, 76dp', 'One pane beside the rail. Reader pushes inside the pane; the rail stays.'],
-        ['≥ 840dp · Expanded', 'Inner landscape 933×704', 'Nav rail, 76dp', 'Article list 360dp + reader fills the rest. Reader text capped at 600dp.'],
+        ['≥ 840dp · Expanded', 'Inner landscape 933×704', 'Nav rail, 76dp', 'Article list 360dp + reader fills the rest; ⇤ hides the list so the reader takes the whole area (text capped at 600dp).'],
       ]} />
       <FoldKeyTable head={['Surface', 'Medium / Expanded behaviour']} rows={[
         ['Feeds, Settings', 'One column ≤ 640dp, centred beside the rail. Never split.'],
-        ['Bottom sheets', '≤ 560dp wide, centred; the scrim covers the whole window, rail included.'],
+        ['Bottom sheets', '≤ 560dp wide, centred in the content area; the scrim covers the whole window, rail included.'],
         ['Snackbar', '≤ 560dp, centred in the content area, 16dp above the bottom inset.'],
         ['Big state', 'Replaces list + reader; rail stays.'],
-        ['Login', '440dp column, centred both ways.'],
+        ['Login', '440dp column, centred both ways; top-aligned and scrollable while the keyboard is up.'],
       ]} />
       <div style={{ fontFamily: edUiFont, fontSize: 12, color: '#4a5160', lineHeight: 1.5 }}>
         Insets (gesture navigation): status bar 42dp cover / 40dp inner, bottom 15dp on both. Only the cover has a
@@ -341,13 +381,14 @@ function FoldContinuityKey() {
         ['Cover · reader open on X', 'Inner landscape', 'List + reader, X selected and its row highlighted.'],
         ['Cover · reader open on X', 'Inner portrait', 'Reader X pushed inside the pane, ‹ feed back to list.'],
         ['Cover · list', 'Inner landscape', 'List + empty reader ("Select an article to begin reading.").'],
+        ['Inner landscape · X open, list hidden', 'Cover / inner portrait', 'Reader X pushed (‹ feed back to list). Unfolding or rotating back restores the hidden list.'],
         ['Inner landscape · X selected', 'Cover', 'List with reader X pushed on top; back returns to the list.'],
         ['Inner landscape · nothing selected', 'Cover', 'List.'],
         ['Inner portrait ↔ landscape', '—', 'Same article, same tab; only the pane arrangement changes.'],
       ]} />
       <div style={{ fontFamily: edUiFont, fontSize: 12, color: '#4a5160', lineHeight: 1.5 }}>
         Preserved across every fold, unfold and rotation: active tab, selected article, list scroll position, reader
-        scroll position, font size, density, and any open sheet.
+        scroll position, list hidden / shown, font size, density, and any open sheet.
       </div>
     </FoldKeyCard>
   );
@@ -355,7 +396,7 @@ function FoldContinuityKey() {
 
 Object.assign(window, {
   FoldInnerPrototype, FoldLogin, FoldRail,
-  FoldInnerUnread, FoldInnerNoSelection, FoldInnerFeeds, FoldInnerSettings,
+  FoldInnerUnread, FoldInnerNoSelection, FoldInnerListHidden, FoldInnerFeeds, FoldInnerSettings,
   FoldInnerMoveSheet, FoldInnerOffline, FoldInnerServerDown,
   FoldSizeClassKey, FoldContinuityKey,
   FOLD_RAIL_W, FOLD_LIST_W, FOLD_COL_MAX, FOLD_EXPANDED_MIN,

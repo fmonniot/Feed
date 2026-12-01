@@ -160,7 +160,7 @@ function App() {
         })}
 
         <DCSection id="login" title="Login"
-          subtitle="Sign-in screens. Row 1 = web, row 2 = Fold 8 cover, row 3 = Fold 8 inner (440dp column, centred — not stretched to the panel). Each row carries the happy-path screen plus the invalid-credentials variant side by side."
+          subtitle="Sign-in screens. Row 1 = web, row 2 = Fold 8 cover, row 3 = Fold 8 inner (440dp column, centred — not stretched to the panel; top-aligned and scrollable while the keyboard is up). Each row carries the happy-path screen plus the invalid-credentials variant side by side."
           rows={3}>
           <DCArtboard id="login-desktop" label="Sign in" width={1180} height={760}>
             <DesktopFrame url="feed.app/sign-in">
@@ -188,13 +188,19 @@ function App() {
           <DCArtboard id="login-inner-error" label="Sign in · invalid credentials · Inner landscape" width={933} height={704}>
             <AndroidDevice screen="inner" orientation="landscape"><FoldLogin authError={true} /></AndroidDevice>
           </DCArtboard>
+          <DCArtboard id="login-inner-keyboard" label="Sign in · keyboard up · Inner landscape" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldLogin keyboard /></AndroidDevice>
+          </DCArtboard>
         </DCSection>
 
         <DCSection id="fold-expanded" rows={2}
           title="Fold 8 · Inner screen · Expanded (landscape, 933×704)"
-          subtitle="Width ≥ 840dp: the bottom tab bar becomes a 76dp navigation rail and the Unread / All screens split into a 360dp article list + a reader pane (list-detail). Feeds and Settings stay one centred column (≤ 640dp); sheets, snackbars and big states are width-capped. Row 1 = the four destinations. Row 2 = sheet, snackbar and big-state treatments.">
+          subtitle="Width ≥ 840dp: the bottom tab bar becomes a 76dp navigation rail and the Unread / All screens split into a 360dp article list + a reader pane (list-detail). ⇤ in the reader's top bar hides the list so the reader takes the whole content area; ⇥ (or back) brings it back. Feeds and Settings stay one centred column (≤ 640dp); sheets, snackbars and big states are width-capped. Row 1 = the three reading states and Feeds. Row 2 = Settings, then the sheet, snackbar and big-state treatments.">
           <DCArtboard id="fold-inner-unread" label="Unread · list + reader" width={933} height={704}>
             <AndroidDevice screen="inner" orientation="landscape"><FoldInnerUnread /></AndroidDevice>
+          </DCArtboard>
+          <DCArtboard id="fold-inner-list-hidden" label="Unread · list hidden (⇤)" width={933} height={704}>
+            <AndroidDevice screen="inner" orientation="landscape"><FoldInnerListHidden /></AndroidDevice>
           </DCArtboard>
           <DCArtboard id="fold-inner-empty-reader" label="Unread · nothing selected" width={933} height={704}>
             <AndroidDevice screen="inner" orientation="landscape"><FoldInnerNoSelection /></AndroidDevice>
@@ -218,7 +224,7 @@ function App() {
 
         <DCSection id="fold-medium"
           title="Fold 8 · Inner screen · Medium (portrait, 704×933)"
-          subtitle="Width 600–839dp: same rail, one pane. The reader pushes inside the pane (rail stays, ‹ feed returns to the list) with its text column capped at 600dp.">
+          subtitle="Width 600–839dp: same rail, one pane. The reader pushes inside the pane (rail stays, ‹ feed returns to the list); at 704dp its text column is 564dp, under the 600dp cap. Feeds and Settings fill the 628dp pane, so the column drops its side hairlines.">
           <DCArtboard id="fold-portrait-list" label="Unread" width={704} height={933}>
             <AndroidDevice screen="inner" orientation="portrait"><FoldInnerNoSelection /></AndroidDevice>
           </DCArtboard>
@@ -236,7 +242,7 @@ function App() {
           <DCArtboard id="fold-size-classes" label="Window size classes" width={700} height={590}>
             <FoldSizeClassKey />
           </DCArtboard>
-          <DCArtboard id="fold-continuity" label="Fold / unfold continuity" width={620} height={520}>
+          <DCArtboard id="fold-continuity" label="Fold / unfold continuity" width={620} height={580}>
             <FoldContinuityKey />
           </DCArtboard>
         </DCSection>

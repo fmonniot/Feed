@@ -155,7 +155,7 @@ There is **no strict modular scale.** Values are picked from `{2, 4, 6, 8, 10, 1
 | Login form (desktop) | 420px |
 | Android navigation rail (Medium / Expanded) | **76dp** fixed |
 | Android article list pane (Expanded) | **360dp** fixed |
-| Android reader text column (inner pane) | **600dp**, centred in the pane |
+| Android reader text column (inner pane) | **600dp**, centred in the pane (engages only with the list hidden) |
 | Android Feeds / Settings column (Medium / Expanded) | **640dp**, centred beside the rail |
 | Android bottom sheet / snackbar (Medium / Expanded) | **560dp**, centred |
 | Android login form (inner screen) | **440dp**, centred both ways |
@@ -525,7 +525,7 @@ Vertical flex, full-bleed `bg`. Top to bottom:
   - **Excerpt** — sans 12.5px `ink2` line-height 1.45, 2-line clamp. Hidden in compact density.
   - **Thumbnail** — 56×56 striped placeholder, only in card or comfy mode.
   - **Min-read line** — sans 10.5px `ink3` tabular-nums.
-- **Selected row** *(Expanded list-detail only)* — the row whose article is open in the reader pane gets a `panel` background and a 2px `accent` bar on its left edge, the same treatment as the web list. The cover and Medium layouts have no selected state (the reader replaces the list).
+- **Selected row** *(Expanded list-detail only)* — the row whose article is open in the reader pane gets a `panel` background and a 2px `accent` bar on its left edge, the same treatment as the web list. Opening it marked it read (FEED-9), so it shows **no unread dot and no `✓`**; in Unread it stays in the list until another article is opened, then drops out. The cover and Medium layouts have no selected state (the reader replaces the list).
 - **Pull-to-refresh indicator** — a centred row above the list, only visible while loading. Sans 11px `ink3` "Refreshing…" preceded by a 14×14 spinner: 2px `border` ring with the top quadrant in `accent`, rotating 360° on an `.8s linear infinite` keyframe. (This is the one motion exception in the design — see Animation.)
 
 ### Mobile (Android) · Reader
@@ -563,7 +563,7 @@ The Feeds tab keeps the grouped-by-category list shape but is now a **full categ
 
 #### Bottom sheets
 
-Every category-management and per-feed edit that isn't inline uses a bottom sheet: **Add feed**, **Move to category…**, **Rename feed**, **Change URL**, **Fetch interval**, **New category**, **Rename category**, **Delete category**. Shape: absolutely positioned at the bottom (on Medium / Expanded windows capped at **560dp wide and centred**, with the scrim still covering the whole window, rail included), `bg` background, 1px top `border` in `borderStrong`, 14px top corner radius, `0 -12px 40px rgba(0,0,0,.16)` shadow, 10/0/30 padding, over a `rgba(20,25,40,.32)` + 2px-blur scrim. A 36×4 grab handle (`border`, 2px radius) sits centred at top; a serif 20/500 title follows; then the sheet body; then a button row — **Cancel** (reader-button shape) + a primary (`ink` bg / `panel` text, or the `danger` variant: `panel` bg, 1px `danger` border, `danger` text for destructive confirms).
+Every category-management and per-feed edit that isn't inline uses a bottom sheet: **Add feed**, **Move to category…**, **Rename feed**, **Change URL**, **Fetch interval**, **New category**, **Rename category**, **Delete category**. Shape: absolutely positioned at the bottom (on Medium / Expanded windows capped at **560dp wide and centred in the content area right of the rail** — the same axis as the Feeds column and the snackbar — with the scrim still covering the whole window, rail included), `bg` background, 1px top `border` in `borderStrong`, 14px top corner radius, `0 -12px 40px rgba(0,0,0,.16)` shadow, 10/0/30 padding, over a `rgba(20,25,40,.32)` + 2px-blur scrim. A 36×4 grab handle (`border`, 2px radius) sits centred at top; a serif 20/500 title follows; then the sheet body; then a button row — **Cancel** (reader-button shape) + a primary (`ink` bg / `panel` text, or the `danger` variant: `panel` bg, 1px `danger` border, `danger` text for destructive confirms).
 
 - **Selection sheets** (Move, Fetch interval, Delete → reassign) use **radio rows**: an 18×18 circle (filled `accent` when active), a serif 16/500 label (`accent` when active), and an optional italic note (`current` / `default`).
 - **Add feed** notes that the feed lands in **Uncategorized** ("Added to 'Uncategorized' — move it to another category afterward from the feed's ⋯ menu"); the user re-files it after subscribing (SUBS-2).
@@ -625,6 +625,7 @@ Vertical flex on `panel` (not `bg` — the login page sits on the "card" backgro
 - **Auth error** — `compact` variant of the same component: sans 12px `danger` on `accentSoft` with 1px `danger` border, 8/12 padding.
 - **Primary button** — same shape as web. (No secondary row, divider, ghost buttons, or footer — same as web, username + password is the only auth path.)
 - **Inner screen** — the same screen held to a **440dp column**, centred horizontally and vertically on the `panel` page (top-inset still honoured). Without the cap the form would stretch to the full ~890dp panel width.
+- **Keyboard up (both panels)** — the form stops centring: it top-aligns and scrolls inside the area between the status bar and the top of the keyboard, brought into view so the focused field and **Sign in** sit just above the keyboard (the wordmark scrolls off first). Centring a form that no longer fits would put Sign in under the keyboard: on the inner screen in landscape the keyboard leaves ~360dp of a 704dp panel. (The inner-screen keyboard height was not measured; the story board draws 300dp.)
 
 ### Mobile (Android) · Tab bar
 
@@ -646,23 +647,25 @@ On Android, replace `backdrop-filter` with a translucent `Modifier.background(Co
 
 The inner screen runs the same screens and atoms as the cover — same header, rows, sheets, tones, copy — in a different shell. Nothing here introduces a new colour, radius or type size; it only rearranges what exists. Story board: the **Fold 8 · Inner screen** sections.
 
-**Navigation rail** — 76dp wide, full height, `panel` background, 1px right `border`. Top padding `top-inset + 14`, bottom padding `bottom-inset + 14`. Top to bottom: the **"Feed." wordmark** (serif 15/500, −0.01em, `accent` trailing dot — the sidebar mark, scaled), 22px gap, then the four destinations in the tab bar's order — **Unread · All · Feeds · Settings** — each a 76dp-wide button with 8px vertical padding: serif 18px glyph in a 4/18 pill (999px radius) over a sans 10px label, 3px gap, 4px between items. Active: `accent` colour, `accentSoft` pill, label weight 600; inactive: `ink3`, transparent pill, weight 500 — identical to the tab bar. Top-aligned; no footer, no sync status (sync failures use the same header row and snackbar as the cover). The rail never hides, not even while a reader is open.
+**Navigation rail** — 76dp wide, full height, `panel` background, 1px right `border`. Top padding `top-inset + 14`, bottom padding `bottom-inset + 14`. At the top, pinned: the **"Feed." wordmark** (serif 15/500, −0.01em, `accent` trailing dot — the sidebar mark, scaled), sitting on the **same baseline as the page title** beside it (13px below the rail's top padding, so "Feed." and "Unread" read as one line across the rail edge). **Centred vertically** in the rail (between its top and bottom padding): the four destinations in the tab bar's order — **Unread · All · Feeds · Settings** — each a 76dp-wide button with 8px vertical padding: serif 18px glyph in a 4/18 pill (999px radius) over a sans 10px label, 3px gap, 4px between items. Active: `accent` colour, `accentSoft` pill, label weight 600; inactive: `ink3`, transparent pill, weight 500 — identical to the tab bar. Centring puts the destinations at mid-height, where the thumbs rest when the unfolded phone is held in two hands in landscape; no footer, no sync status (sync failures use the same header row and snackbar as the cover). The rail never hides, not even while a reader is open.
 
-**Unread / All — Expanded (list-detail).** Rail · **list pane 360dp** · **reader pane** filling the rest (≈ 495dp at 933).
+**Unread / All — Expanded (list-detail).** Rail · **list pane 360dp** · **reader pane** filling the rest (≈ 495dp at 933). With an article open the list can be **hidden** so the reader takes the whole content area (see *Hiding the list* below).
 - **List pane** — 1px right `border`, `bg`. The standard Android list header (serif 30/500 title, sans 12 `ink3` subtitle, `top-inset + 14` padding) over the standard article rows; scroll padding-bottom is `bottom-inset + 24` (no tab bar to clear). The selected row follows §Mobile (Android) · Article list.
-- **Reader pane** — `bg`. Top bar: `top-inset + 10` / 16 / 10 padding, 1px bottom `border`; on the left the **feed name** in sans 14 `ink2` as plain text (no back chevron — the list is already on screen), on the right the same `↩` / `Aa` / `↗` cluster. Body: 32/32/56 padding, with the text column capped at **600dp** and centred in the pane. At the default 17sp that is ~55 characters per line in the 431dp column the 933dp panel actually yields — the classic comfortable measure, deliberately narrower than web's 900px column because this is a handheld, held-distance screen.
+- **Reader pane** — `bg`. Top bar: `top-inset + 10` / 16 / 10 padding, **no bottom border** (the list header beside it is taller, so two hairlines at different heights would read as a step across the pane divider; the body scrolls under the opaque `bg` top bar instead). On the left the **hide-list button** (`⇤`, reader-button shape: 6/10 padding, 4px radius, 1px `border`, `panel` bg, sans 12 `ink2`) then the **feed name** in sans 14 `ink2` as plain text (no back chevron — the list is already on screen); on the right the same `↩` / `Aa` / `↗` cluster. Body: 32/32/56 padding, with the text column capped at **600dp** and centred in the pane.
+- **Measure.** At the default 17sp: **431dp ≈ 55 characters** with the list shown (the cap does not engage), **600dp ≈ 75 characters** with the list hidden (the cap engages, centred in the 857dp area), and 564dp ≈ 70 characters in Medium (portrait, cap not reached). Deliberately narrower than web's 900px column because this is a handheld, held-distance screen.
 - **Nothing selected** — the reader pane shows the web empty state: a 32px `ink2` serif em-dash over serif italic 16px `ink3` "Select an article to begin reading." (READ-6). Nothing is auto-selected on arrival.
 - Marking a row read (`✓`) does not select it. Switching tab keeps the selection; coming back to Unread / All shows the same article.
+- **Hiding the list.** `⇤` removes the list pane: the reader fills everything right of the rail (857dp at 933), the rail stays, and the button becomes `⇥` (show list). `⇥` or the system back gesture brings the list back at its previous scroll position. The hidden state is kept across tab switches and folds (see *Fold continuity*) until the user shows the list again; it only exists while an article is open — with nothing selected the list is always shown. No swipe gesture: both side edges belong to the system back gesture. No animation (see Animation).
 
 **Unread / All — Medium (portrait).** Rail · one pane (≈ 628dp at 704). The pane is the list; tapping a row replaces it with the reader (a push *inside the pane*, rail stays) whose top bar has the `‹ {feedName}` back chevron exactly as on the cover. Tapping a rail destination while a reader is open closes it.
 
-**Feeds and Settings — Medium and Expanded.** One column, **max 640dp, centred** in the space beside the rail, with 1px `border` hairlines on its left and right edges so it reads as a page. Header, rows, menus and sheets are the cover's, unchanged. Feeds deliberately does **not** split into rail + pane like web: Android has no drag-and-drop and no per-feed article surface (FEATURES.md FEED-2), so a second pane would have nothing to show. Settings rows (segmented controls, hints) fit the 640dp column as-is.
+**Feeds and Settings — Medium and Expanded.** One column, **max 640dp, centred** in the space beside the rail. When the space is wider than the column (Expanded: 857dp) it gets 1px `border` hairlines on its left and right edges so it reads as a page against the gutters; when the column fills the space (Medium: 628dp) it has **no side hairlines** — the left one would double the rail's border and the right one would sit on the screen edge. Header, rows, menus and sheets are the cover's, unchanged. Feeds deliberately does **not** split into rail + pane like web: Android has no drag-and-drop and no per-feed article surface (FEATURES.md FEED-2), so a second pane would have nothing to show. Settings rows (segmented controls, hints) fit the 640dp column as-is.
 
-**Sheets, snackbars, big states.** Bottom sheets: 560dp max, centred; the scrim covers the **whole window** including the rail. Snackbar: see §Toasts / snackbars. Big mid-pane state: replaces the list and reader panes (rail stays); same 320dp text column as the cover, vertically centred. Modal interrupt: unchanged (centred card).
+**Sheets, snackbars, big states.** Bottom sheets: 560dp max, centred in the content area right of the rail (so a sheet opened from the Feeds column lines up with it); the scrim covers the **whole window** including the rail. Snackbar: see §Toasts / snackbars. Big mid-pane state: replaces the list and reader panes (rail stays); same 320dp text column as the cover, vertically centred. Modal interrupt: unchanged (centred card).
 
 **Login.** 440dp column, centred both ways — see §Mobile (Android) · Login.
 
-**Fold continuity.** Folding, unfolding and rotating must never lose the user's place. The same state (active tab, selected article, list and reader scroll, font size, density, any open sheet) is rendered by whichever layout the new window width selects:
+**Fold continuity.** Folding, unfolding and rotating must never lose the user's place. The same state (active tab, selected article, list and reader scroll, list hidden / shown, font size, density, any open sheet) is rendered by whichever layout the new window width selects:
 
 | From | To | Result |
 |---|---|---|
@@ -671,6 +674,7 @@ The inner screen runs the same screens and atoms as the cover — same header, r
 | Cover · list | Inner landscape | List + empty reader pane |
 | Inner landscape · X selected | Cover | List with reader X pushed on top; back returns to the list |
 | Inner landscape · nothing selected | Cover | List |
+| Inner landscape · X open, list hidden | Cover / inner portrait | Reader X pushed; back returns to the list. Unfolding or rotating back to landscape restores the hidden list |
 | Inner portrait ↔ landscape | — | Same tab, same article; only the pane arrangement changes |
 
 Behaviour is specified in [FEATURES.md](FEATURES.md) NAV-3 – NAV-5.
