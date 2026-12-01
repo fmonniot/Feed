@@ -21,10 +21,7 @@
 **Web article rendering**
 
 - **BUG-54** — Article doesn't render correctly (feed.ashelia.xyz #346/feed/2) · web
-
-**Galaxy Z Fold 8 adaptive layout** _(plan: spec/plans/fold8-adaptive-layout-implementation.md; one PR per item, in order)_
-
-- **#144** — Document per-layout testing and fold-safe state in CONTRIBUTING · android
+- **#145** — Web: reader `Aa` opens the font-size picker (READ-3) instead of cycling 14 / 18 / 22 · web
 
 ---
 
