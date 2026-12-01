@@ -119,7 +119,7 @@ class AdaptiveShellListDetailTest {
                             subtitle = "${unread.size} articles",
                         )
                     },
-                    reader = { article, variant ->
+                    reader = { article, variant, _ ->
                         ReaderScreen(
                             article = article,
                             fontSize = 18,
@@ -318,15 +318,6 @@ class AdaptiveShellListDetailTest {
 
         assertEquals("2", probe.selected)
         assertEquals(0, probe.closeCount)
-    }
-
-    /** No hide-list button until #141 wires a toggle: nothing dead ships in the reader top bar. */
-    @Test
-    @Config(qualifiers = "w933dp-h704dp-land")
-    fun expanded_readerHasNoHideListButtonUntilItIsWired() {
-        setShell(WindowLayout.Expanded, initialSelection = "2")
-
-        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_TAG).assertDoesNotExist()
     }
 
     /** A fold into Expanded with a selection: the selected article shows in the pane, row highlighted. */

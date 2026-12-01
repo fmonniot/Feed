@@ -24,7 +24,6 @@
 
 **Galaxy Z Fold 8 adaptive layout** _(plan: spec/plans/fold8-adaptive-layout-implementation.md; one PR per item, in order)_
 
-- **#141** — Hide / show the article list beside the reader (NAV-6) · android
 - **#142** — State survives fold / unfold / rotate (NAV-5) + reader font-size picker · android + shared
 - **#144** — Document per-layout testing and fold-safe state in CONTRIBUTING · android
 

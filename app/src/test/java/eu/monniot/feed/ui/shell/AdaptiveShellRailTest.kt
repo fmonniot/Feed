@@ -96,7 +96,7 @@ class AdaptiveShellRailTest {
                         selected = null
                     },
                     topBar = { TabScreenHeader(title = "Header", subtitle = "sub") },
-                    reader = { a, variant ->
+                    reader = { a, variant, _ ->
                         ReaderScreen(
                             article = a,
                             fontSize = 18,
