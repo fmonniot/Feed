@@ -2409,6 +2409,19 @@ FEATURES.md READ-3 (platform `both`) says `Aa` opens a font-size picker bound to
 
 ---
 
+### #146 — Reader: improve the reading experience (typography, justification) `[ ]`
+
+The reader is good but not great; it needs a design pass on typography before more polish lands. The most visible problem: body copy is set `TextAlign.Justify` with no hyphenation ([ReaderScreen.kt:625](app/src/main/java/eu/monniot/feed/ui/reader/ReaderScreen.kt)), which opens wide word gaps and rivers in narrower columns — very noticeable in the Fold 8 Expanded side-by-side reader (~433dp text column), e.g. "9006    SP7    processors    with    their    incredible". Scope it as an umbrella: justification, measure (line length) on cover vs inner screens, line height, paragraph spacing, lede and in-article heading styles, and parity with the web reader.
+
+**Acceptance criteria**
+- A short design note updates [spec/VISUAL_SPEC.md](spec/VISUAL_SPEC.md) §Mobile (Android) · Reader (and §Web · Reader pane if parity changes): alignment choice (left-aligned, or justified only with `Hyphens.Auto` + `LineBreak.Paragraph`), target measure per layout, line height / paragraph spacing, lede and heading styles. Maintainer signs off on the design before implementation; split follow-up tickets if it grows.
+- The Android reader implements the agreed typography on all three variants (`Push`, `PaneWithBack`, `SideBySide`); no wide word gaps in the Expanded reader.
+- Tests: `ReaderScreenTest` asserts the chosen text alignment / hyphenation on the body style for each variant; `./gradlew :app:testDebugUnitTest` green. If web changes, `./gradlew :web:jsTest` covers the new body styles. Visual check on the Fold 8 (cover + inner) against the updated spec.
+
+**Related:** #140 (reader variants), #142 (font-size picker), FEATURES.md READ-*.
+
+---
+
 ## To be fleshed out at a later point
 
 - server/config.example.toml isn't fully up to date (missing database group for example)
