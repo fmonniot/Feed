@@ -2280,7 +2280,7 @@ a device.
 
 ---
 
-### #142 — Fold 8: state survives fold / unfold / rotate (NAV-5) + reader font-size picker `[ ]`
+### #142 — Fold 8: state survives fold / unfold / rotate (NAV-5) + reader font-size picker `[x]`
 
 Phase 6 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Folding
 recreates the Activity, so state created inside a layout-specific branch is lost. Also fixes
@@ -2299,6 +2299,41 @@ READ-3 on Android: `Aa` cycles 14/18/22 in local state instead of opening the pi
   qualifier change + `recreate()`; `ReaderScreenTest` for the picker (READ-3, READ-4);
   shared test for `updateFontSize` persistence/clamping if not already covered.
 - Manual fold / unfold / rotate on the device with a reader open mid-scroll.
+
+**Implementation note:** the fold-surviving state is one saveable holder, `ShellState` /
+`rememberShellState(selectedArticleId)` (`ui/shell/ShellState.kt`), created first thing in
+`MainTabShell`, above every layout-dependent branch. It matters because `rememberSaveable` keys
+its saved value by composition position: state declared inside the Compact reader overlay, the
+Expanded reader pane, or a list branch that only exists while it has rows is looked up at a
+different position after a fold and silently reset. The holder carries `unreadListState` /
+`allListState` (`LazyListState.Saver`, one per tab; `FeedScreen` / `FeedScreenContent` take a
+`listState` parameter, defaulting to `rememberLazyListState()` for previews and tests, handed to
+the two `NavHost` destinations as plain parameters from the lambdas that already build them),
+`readerScrollState` (`ScrollState.Saver`, keyed by the selected article id so another article
+starts at the top; `ReaderScreen(scrollState = ...)`), `fontPickerOpen` (same key),
+`listHidden` (NAV-6, moved here) and the three shell sheet flags (`showAddFeedDialog`,
+`showNewCategorySheet`, `showMarkAllReadDialog`). The selection and the font-size preference are
+VM state and already survive; the active tab is the tab `NavController`'s saved state. The
+Feeds screen's own sheets (`SubscriptionsScreenContent`) are `rememberSaveable` too, the ones
+that hold a feed or category keeping its *id* (`rememberSavedItem`) and resolving it from the
+live list, plus the accordion's expanded ids (text typed into a sheet still starts over).
+**READ-3 on Android:** `Aa` now opens `FontSizePickerPopover` (`ui/reader/FontSizePicker.kt`):
+six 30dp cells over `FONT_SIZE_OPTIONS` (14, 16, 18, 20, 22, 24, the Settings control's set),
+the current value active (`ink` background, `panel` text), anchored `top-inset + 42`, right 16
+of the *reader's own bounds* (so the pane's top-right in the Expanded side-by-side reader),
+dismissed by an outside tap, `Aa` again or system back, picking calls
+`ReaderScreen.onFontSizeChange` -> `FeedViewModel.updateFontSize` (which clamps to 14..24 via
+`UserPrefs`) and closes it. The body renders from the `fontSize` it is passed; the local
+14/18/22 cycle is gone. Back handling is one `BackHandler` in the reader so an open popover
+swallows back before the reader closes. `listHidden` is deliberately not reset on logout: it
+is inert without a selection and logout clears the selection (`logoutClearsTheSelection`).
+Tests: `FoldContinuityTest` (`StateRestorationTester`, one test per *Fold continuity* row plus
+tab, per-tab list position, sheet flags, popover and font size), `MainActivityRecreationTest`
+(real `MainActivity` + Room + VM, qualifier change + `recreate()` cover -> inner landscape ->
+cover with a reader open mid-scroll), `SubscriptionsSheetRestorationTest`, `ReaderScreenTest`
+picker tests (READ-3 / READ-4) and `FeedViewModelPrefsTest.updateFontSizeClampsToSupportedRange`.
+Manual fold / unfold / rotate on the device is pending. Note: the web client's `Aa` still
+cycles 14 / 18 / 22 (`ReaderPane.kt`), so READ-3 is only met on Android.
 
 ---
 

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -110,6 +111,11 @@ fun FeedScreen(
     onFirstRunImportOpml: (() -> Unit)? = null,
     onBrowseAll: (() -> Unit)? = null,
     initialFilter: ArticleFilter = ArticleFilter.All,
+    /**
+     * This tab's list position, hoisted by the shell ([eu.monniot.feed.ui.shell.ShellState]) so a
+     * fold / rotation keeps it (NAV-5); the default is a screen-local saveable one.
+     */
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val articleItemsOrNull by viewModel.articleItems.collectAsStateWithLifecycle()
@@ -167,6 +173,7 @@ fun FeedScreen(
         onBrowseAll = onBrowseAll,
         // Ticket #9: multi-select batch mark-as-read.
         onMarkArticlesAsRead = { ids -> viewModel.markArticlesAsRead(ids) },
+        listState = listState,
         modifier = modifier,
     )
 }
@@ -221,6 +228,12 @@ fun FeedScreenContent(
      * that don't wire it up).
      */
     onMarkArticlesAsRead: ((List<String>) -> Unit)? = null,
+    /**
+     * The list's scroll position. Hoisted so it outlives this composable's list branch (which
+     * leaves composition while the list is empty) and the layout switch of a fold (NAV-5, #142);
+     * the default keeps previews and standalone tests working.
+     */
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalFeedColors.current
@@ -359,8 +372,6 @@ fun FeedScreenContent(
                     }
                 }
             } else {
-                val listState = rememberLazyListState()
-
                 // #113: automatic infinite scroll, replacing the #108 "Load more"
                 // TextButton. Fires onLoadMore once the last *visible* item comes
                 // within LOAD_MORE_THRESHOLD_ITEMS of the end of the loaded window,

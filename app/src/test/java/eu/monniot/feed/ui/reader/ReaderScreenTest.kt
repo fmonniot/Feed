@@ -1,6 +1,19 @@
 package eu.monniot.feed.ui.reader
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -913,5 +926,184 @@ class ReaderScreenTest {
             article.url,
             openedUrl,
         )
+    }
+
+    // ---------------------------------------------------------------------------
+    // READ-3 / READ-4 (#142): the Aa popover, bound to the font-size preference
+    // ---------------------------------------------------------------------------
+
+    /** Reads back the body paragraph's rendered font size (sp, as a float). */
+    private fun bodyFontSizeSp(): Float {
+        val results = mutableListOf<TextLayoutResult>()
+        composeTestRule.onNodeWithText("Hello world paragraph.", substring = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it.invoke(results) }
+        return results.first().layoutInput.style.fontSize.value
+    }
+
+    /** READ-3: `Aa` opens a picker showing the six steps with the current value active. */
+    @Test
+    fun aaOpensPickerWithCurrentSizeActive() {
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(article = makeArticle(), fontSize = 20, onBack = {})
+            }
+        }
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertIsDisplayed()
+        assertEquals(listOf(14, 16, 18, 20, 22, 24), FONT_SIZE_OPTIONS)
+        FONT_SIZE_OPTIONS.forEach { value ->
+            val cell = composeTestRule.onNodeWithTag(fontSizeOptionTag(value))
+            if (value == 20) cell.assertIsSelected() else cell.assertIsNotSelected()
+        }
+    }
+
+    /**
+     * READ-3 + READ-4: choosing a value reports it (the host persists it) and closes the popover,
+     * and the body renders at whatever `fontSize` the host passes back. The reader keeps no font
+     * size of its own: the old 14 -> 18 -> 22 cycle is gone.
+     */
+    @Test
+    fun choosingASizeReportsItClosesThePopoverAndTheBodyFollowsThePref() {
+        val reported = mutableListOf<Int>()
+        var pref by mutableIntStateOf(18)
+
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(
+                    article = makeArticle(),
+                    fontSize = pref,
+                    onBack = {},
+                    onFontSizeChange = { reported += it; pref = it },
+                )
+            }
+        }
+        assertEquals(18f, bodyFontSizeSp(), 0.01f)
+
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+        composeTestRule.onNodeWithTag(fontSizeOptionTag(24)).performClick()
+
+        assertEquals(listOf(24), reported)
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertDoesNotExist()
+        assertEquals("body follows prefs.fontSize", 24f, bodyFontSizeSp(), 0.01f)
+
+        // Reopening shows the new value active; picking 14 shrinks the body again.
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+        composeTestRule.onNodeWithTag(fontSizeOptionTag(24)).assertIsSelected()
+        composeTestRule.onNodeWithTag(fontSizeOptionTag(14)).performClick()
+        assertEquals(listOf(24, 14), reported)
+        assertEquals(14f, bodyFontSizeSp(), 0.01f)
+    }
+
+    /** READ-4: the body renders at the passed size from the first frame. */
+    @Test
+    fun bodyRendersAtThePassedFontSize() {
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(article = makeArticle(), fontSize = 22, onBack = {})
+            }
+        }
+        assertEquals(22f, bodyFontSizeSp(), 0.01f)
+    }
+
+    /** Tapping `Aa` no longer changes anything by itself (it used to cycle 14/18/22 locally). */
+    @Test
+    fun aaDoesNotCycleTheFontSizeLocally() {
+        val reported = mutableListOf<Int>()
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(
+                    article = makeArticle(),
+                    fontSize = 18,
+                    onBack = {},
+                    onFontSizeChange = { reported += it },
+                )
+            }
+        }
+
+        repeat(3) { composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick() }
+
+        assertTrue("Aa alone must not report a size", reported.isEmpty())
+        assertEquals("the body only follows the fontSize it is given", 18f, bodyFontSizeSp(), 0.01f)
+    }
+
+    /** `Aa` toggles the popover; a tap outside the cells dismisses it without picking. */
+    @Test
+    fun aaAgainAndOutsideTapDismissThePicker() {
+        val reported = mutableListOf<Int>()
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(
+                    article = makeArticle(),
+                    fontSize = 18,
+                    onBack = {},
+                    onFontSizeChange = { reported += it },
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+        composeTestRule.onNodeWithText("Test Article Title").performClick()
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertDoesNotExist()
+        assertTrue(reported.isEmpty())
+    }
+
+    /** System back closes the popover first and leaves the reader (onBack) alone. */
+    @Test
+    fun systemBackClosesThePickerBeforeTheReader() {
+        var backCalled = false
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(article = makeArticle(), fontSize = 18, onBack = { backCalled = true })
+            }
+        }
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+
+        composeTestRule.runOnUiThread {
+            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitForIdle()
+
+        assertTrue("first back only closes the popover", !backCalled)
+        composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).assertDoesNotExist()
+    }
+
+    /**
+     * Anchoring (VISUAL_SPEC §Mobile (Android) · Reader): `top: top-inset + 42, right: 16`
+     * relative to the reader. Beside the list (SideBySide) the reader is a pane, so the popover
+     * must sit at the *pane's* top-right, not the window's. Robolectric has no status-bar inset,
+     * so top-inset = 0 here.
+     */
+    @Test
+    @Config(sdk = [36], qualifiers = "w933dp-h704dp-land")
+    fun pickerAnchorsToTheReaderPaneTopRight() {
+        composeTestRule.setContent {
+            FeedTheme {
+                // A 497dp reader pane starting at x = 436 (rail 76 + list 360), as in Expanded.
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.padding(start = 436.dp).width(497.dp)) {
+                        ReaderScreen(
+                            article = makeArticle(),
+                            fontSize = 18,
+                            onBack = {},
+                            variant = ReaderVariant.SideBySide,
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag(READER_FONT_SIZE_BUTTON_TAG).performClick()
+
+        val picker = composeTestRule.onNodeWithTag(FONT_SIZE_PICKER_TAG).getUnclippedBoundsInRoot()
+        assertEquals("right edge 16dp inside the pane's right edge", 933f - 16f, picker.right.value, 0.5f)
+        assertEquals("top = top-inset + 42", 42f, picker.top.value, 0.5f)
+        // 6 cells of 30dp, 5 gaps of 4dp, 6dp padding each side (the 1dp border is drawn inside).
+        assertEquals(6 * 30f + 5 * 4f + 2 * 6f, (picker.right - picker.left).value, 1.5f)
     }
 }
