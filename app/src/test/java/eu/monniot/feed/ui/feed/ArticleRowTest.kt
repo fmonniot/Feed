@@ -277,4 +277,72 @@ class ArticleRowTest {
 
         assertTrue("long-pressing a row must fire onLongClick", longClicked)
     }
+
+    // -----------------------------------------------------------------------
+    // #140: isOpen — the row open in the reader pane beside the list (Fold 8 Expanded)
+    // -----------------------------------------------------------------------
+
+    private fun setRow(
+        article: ArticleItem = unreadArticle,
+        isOpen: Boolean = false,
+        isSelected: Boolean = false,
+        selectionMode: Boolean = false,
+    ) {
+        composeTestRule.setContent {
+            FeedTheme {
+                ArticleRow(
+                    article = article,
+                    density = Density.Regular,
+                    onClick = {},
+                    onMarkAsRead = {},
+                    isOpen = isOpen,
+                    isSelected = isSelected,
+                    selectionMode = selectionMode,
+                    onToggleSelect = {},
+                )
+            }
+        }
+    }
+
+    private fun openBarTag() = ARTICLE_OPEN_BAR_TAG_PREFIX + unreadArticle.id
+
+    @Test
+    fun openRow_drawsTheAccentBar_andHidesTheCheckButton() {
+        // Even an unread article (e.g. just marked unread again from the reader) shows no ✓.
+        setRow(isOpen = true)
+
+        composeTestRule.onNodeWithTag(openBarTag()).assertExists()
+        composeTestRule.onAllNodesWithText("✓").assertCountEquals(0)
+    }
+
+    @Test
+    fun notOpenRow_hasNoBar_andKeepsItsCheckButton() {
+        setRow(isOpen = false)
+
+        composeTestRule.onNodeWithTag(openBarTag()).assertDoesNotExist()
+        composeTestRule.onNodeWithText("✓").assertExists()
+    }
+
+    /** Multi-select (ticket #9) wins: the checkbox shows and the open-row styling is suppressed. */
+    @Test
+    fun multiSelect_winsOverOpen_whenBothApply() {
+        setRow(isOpen = true, isSelected = true, selectionMode = true)
+
+        composeTestRule.onNodeWithTag(openBarTag()).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("article_select_checkbox_${unreadArticle.id}").assertIsOn()
+    }
+
+    @Test
+    fun openRow_stillOpensOnTap() {
+        var clicked = false
+        composeTestRule.setContent {
+            FeedTheme {
+                ArticleRow(article = unreadArticle, density = Density.Regular, onClick = { clicked = true }, isOpen = true)
+            }
+        }
+
+        composeTestRule.onNodeWithText("Unread Article").performClick()
+
+        assertTrue(clicked)
+    }
 }

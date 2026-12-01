@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +70,14 @@ fun ArticleRow(
     isSelected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onToggleSelect: (() -> Unit)? = null,
+    /**
+     * Fold 8 list-detail (#140): this row's article is the one open in the reader pane beside
+     * the list. Distinct from [isSelected] (multi-select, ticket #9): `panel` background plus a
+     * 2dp accent bar on the left edge, and neither the unread dot nor the `✓` (the article is
+     * open, hence read). When both flags are set the multi-select checkbox wins and the
+     * open-row styling is suppressed.
+     */
+    isOpen: Boolean = false,
 ) {
     val colors = LocalFeedColors.current
     val typography = LocalFeedTypography.current
@@ -80,12 +89,13 @@ fun ArticleRow(
     }
     val horizontalPadding = 22.dp
     val borderColor = colors.border
+    val accentColor = colors.accent
+    val showOpen = isOpen && !isSelected
 
-    Row(
-        verticalAlignment = Alignment.Top,
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.bg)
+            .background(if (showOpen) colors.panel else colors.bg)
             .drawBehind {
                 // 1px bottom border — drawn before padding so it spans the full row width
                 drawLine(
@@ -94,7 +104,12 @@ fun ArticleRow(
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx(),
                 )
-            }
+            },
+    ) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
             .combinedClickable(
                 onClick = { if (selectionMode) onToggleSelect?.invoke() else onClick() },
                 onLongClick = onLongClick,
@@ -163,7 +178,7 @@ fun ArticleRow(
                 contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier.width(52.dp),
             ) {
-                if (!article.isRead) {
+                if (!article.isRead && !showOpen) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -259,7 +274,25 @@ fun ArticleRow(
         }
         }
     }
+    if (showOpen) {
+        // The open-row accent bar: overlays the row's left edge without affecting its layout.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .testTag(ARTICLE_OPEN_BAR_TAG_PREFIX + article.id)
+                .drawBehind {
+                    drawRect(color = accentColor, size = Size(OPEN_BAR_WIDTH.toPx(), size.height))
+                },
+        )
+    }
+    }
 }
+
+/** Test tag prefix of the open-row accent bar overlay (`article_open_bar_{id}`). */
+const val ARTICLE_OPEN_BAR_TAG_PREFIX = "article_open_bar_"
+
+/** Width of the open-row accent bar (VISUAL_SPEC: 2px inset bar). */
+val OPEN_BAR_WIDTH = 2.dp
 
 private val previewArticle = ArticleItem(
     id = "a01",

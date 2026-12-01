@@ -96,8 +96,13 @@ class AdaptiveShellRailTest {
                         selected = null
                     },
                     topBar = { TabScreenHeader(title = "Header", subtitle = "sub") },
-                    reader = { a ->
-                        ReaderScreen(article = a, fontSize = 18, onBack = { selected = null })
+                    reader = { a, variant ->
+                        ReaderScreen(
+                            article = a,
+                            fontSize = 18,
+                            onBack = { selected = null },
+                            variant = variant,
+                        )
                     },
                 ) {
                     probe.startInset = LocalContentStartInset.current
@@ -235,7 +240,7 @@ class AdaptiveShellRailTest {
     }
 
     // -----------------------------------------------------------------------
-    // Interim reader (until #140): covers the content area right of the rail
+    // Medium reader: covers the pane right of the rail (list-detail behaviour: AdaptiveShellListDetailTest)
     // -----------------------------------------------------------------------
 
     @Test
@@ -345,14 +350,28 @@ class AdaptiveShellRailTest {
         assertHairlines(present = true)
     }
 
-    /** Unread / All are list-detail territory (#140), not a column: no cap, no hairlines. */
+    /**
+     * Unread / All are list-detail territory (#140), not the 640dp column: no column hairlines,
+     * and in Expanded the list is the 360dp pane (the panes are covered by AdaptiveShellListDetailTest).
+     */
     @Test
     @Config(qualifiers = "w933dp-h704dp-land")
-    fun expanded_unreadTab_isNotHeldToTheColumn() {
+    fun expanded_unreadTab_isTheListPane_notTheCentredColumn() {
         setShell(WindowLayout.Expanded, route = TabDestination.Unread.route)
 
         val column = bounds(CENTERED_COLUMN_TAG)
-        assertEquals(933f - 76f, (column.right - column.left).value, 0.5f)
+        assertEquals(360f, (column.right - column.left).value, 0.5f)
+        assertEquals(76f, column.left.value, 0.5f)
+        assertHairlines(present = false)
+    }
+
+    @Test
+    @Config(qualifiers = "w704dp-h933dp-port")
+    fun medium_unreadTab_fillsThePane_withoutHairlines() {
+        setShell(WindowLayout.Medium, route = TabDestination.Unread.route)
+
+        val column = bounds(CENTERED_COLUMN_TAG)
+        assertEquals(704f - 76f, (column.right - column.left).value, 0.5f)
         assertHairlines(present = false)
     }
 

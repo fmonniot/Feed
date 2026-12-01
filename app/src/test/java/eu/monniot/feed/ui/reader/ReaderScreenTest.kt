@@ -154,7 +154,7 @@ class ReaderScreenTest {
     // ---------------------------------------------------------------------------
 
     /**
-     * When the back button ("← feedName") is tapped, [onBack] must be invoked.
+     * When the back button ("‹ feedName") is tapped, [onBack] must be invoked.
      */
     @Test
     fun backButtonPopsToList() {
@@ -171,8 +171,8 @@ class ReaderScreenTest {
             }
         }
 
-        // The back button text is "← Test Feed"
-        composeTestRule.onNodeWithText("← Test Feed").performClick()
+        // The back button text is "‹ Test Feed"
+        composeTestRule.onNodeWithText("‹ Test Feed").performClick()
 
         assertTrue("onBack should be called after tapping back button", backCalled)
     }

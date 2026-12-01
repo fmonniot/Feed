@@ -19,6 +19,8 @@ import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.data.Density
 import eu.monniot.feed.ui.feed.ArticleFilter
 import eu.monniot.feed.ui.feed.FeedScreenContent
+import eu.monniot.feed.ui.reader.READER_BACK_TAG
+import eu.monniot.feed.ui.reader.READER_TOGGLE_LIST_TAG
 import eu.monniot.feed.ui.reader.ReaderScreen
 import eu.monniot.feed.ui.theme.FeedTheme
 import org.junit.Assert.assertEquals
@@ -81,11 +83,12 @@ class AdaptiveShellCompactTest {
                     onTabSelected = { probe.tabsTapped += it },
                     onCloseArticle = { selected = null },
                     topBar = { TabScreenHeader(title = "Unread", subtitle = "${articles.size} articles") },
-                    reader = { article ->
+                    reader = { article, variant ->
                         ReaderScreen(
                             article = article,
                             fontSize = 18,
                             onBack = { selected = null },
+                            variant = variant,
                         )
                     },
                 ) {
@@ -173,7 +176,7 @@ class AdaptiveShellCompactTest {
     fun readerBackChevron_clearsTheSelectionAndReturnsToTheList() {
         val probe = setShell(initialSelection = articles[1])
 
-        composeTestRule.onNode(inReader("← Test Feed")).performClick()
+        composeTestRule.onNode(inReader("‹ Test Feed")).performClick()
         composeTestRule.waitForIdle()
 
         assertNull(probe.selected)
@@ -204,24 +207,12 @@ class AdaptiveShellCompactTest {
         composeTestRule.onNodeWithText("Article 1").assertDoesNotExist()
     }
 
-    /**
-     * Until #140 (list-detail) lands, Medium and Expanded cover the content area with the
-     * reader (the rail, added by #139, stays visible beside it; see AdaptiveShellRailTest).
-     * Pins the interim behaviour so that ticket changes it on purpose.
-     */
+    /** Compact draws the reader in its Push variant: `‹ {feed}` back, the cover's top bar. */
     @Test
-    fun medium_currentlyCoversTheContentAreaWithTheReader() {
-        setShell(layout = WindowLayout.Medium, initialSelection = articles[2])
+    fun compact_readerIsThePushVariantWithABackChevron() {
+        setShell(initialSelection = articles[2])
 
-        composeTestRule.onNodeWithTag(READER_OVERLAY_TAG).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(TAB_BAR_TAG).assertDoesNotExist()
-    }
-
-    @Test
-    fun expanded_currentlyCoversTheContentAreaWithTheReader() {
-        setShell(layout = WindowLayout.Expanded, initialSelection = articles[2])
-
-        composeTestRule.onNodeWithTag(READER_OVERLAY_TAG).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(TAB_BAR_TAG).assertDoesNotExist()
+        composeTestRule.onNode(hasTestTag(READER_BACK_TAG)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(READER_TOGGLE_LIST_TAG).assertDoesNotExist()
     }
 }
