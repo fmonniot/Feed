@@ -1,4 +1,7 @@
 **Date:** 2026-11-30 19:33 PST
+**Updated:** 2026-11-30 21:11 PST
+
+**Status:** phases 1–8 (#137–#144) landed as one stacked series, PRs #327–#333 plus the docs PR (#144). The conventions the work established (per-layout testing, fold-safe state) are in [CONTRIBUTING.md](../../CONTRIBUTING.md); the deviations found along the way were written back into VISUAL_SPEC.md / FEATURES.md or listed as open visual deviations in the #144 PR.
 
 # Galaxy Z Fold 8 — adaptive layout implementation plan
 

@@ -21,10 +21,11 @@
 **Web article rendering**
 
 - **BUG-54** — Article doesn't render correctly (feed.ashelia.xyz #346/feed/2) · web
+- **#145** — Web: reader `Aa` opens the font-size picker (READ-3) instead of cycling 14 / 18 / 22 · web
 
-**Galaxy Z Fold 8 adaptive layout** _(plan: spec/plans/fold8-adaptive-layout-implementation.md; one PR per item, in order)_
+**Inner screen (Fold 8) follow-ups**
 
-- **#144** — Document per-layout testing and fold-safe state in CONTRIBUTING · android
+- **BUG-66** — Rail mode: scroll areas stop above the gesture bar instead of scrolling behind it _(fix on top of the Fold 8 stack, #139)_ · android
 
 ---
 
@@ -54,6 +55,9 @@
 **Android UX follow-ups (issue #161)** _(#134 done)_
 - **#118** — Feeds screen error summary bar takes too much space · android
 - **#120** — Open article links in an in-app browser instead of an external app · android
+
+**Reading experience**
+- **#146** — Reader typography pass: justification without hyphenation, measure, spacing _(design first; umbrella)_ · android
 
 ---
 

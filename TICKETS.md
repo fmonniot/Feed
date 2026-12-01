@@ -2377,7 +2377,7 @@ pending on a device.
 
 ---
 
-### #144 — Fold 8: document per-layout testing and fold-safe state in CONTRIBUTING `[ ]`
+### #144 — Fold 8: document per-layout testing and fold-safe state in CONTRIBUTING `[x]`
 
 Phase 8 of [the Fold 8 plan](spec/plans/fold8-adaptive-layout-implementation.md). Capture
 the conventions the Fold 8 work establishes so later UI changes don't regress them.
@@ -2390,6 +2390,35 @@ Depends on #142 and #143.
 - Any deviation from the spec found while implementing #137–#143 is written back into
   VISUAL_SPEC.md / FEATURES.md.
 - Documentation-only; no test required.
+
+**Implementation note:** CONTRIBUTING.md gained an *Android UI tests per layout* section under Testing (forcing a layout with `layout =` / `LocalWindowLayout` vs Robolectric qualifiers, the 600 / 840 breakpoints and pure `windowLayoutFor`, fake insets, `GraphicsMode.NATIVE` pixel tests, the shell snackbar host, `StateRestorationTester` vs `MainActivityRecreationTest`) and three Common-gotchas entries (hoist fold-surviving state into `ShellState` / the VM, keep `content()` at one parent chain and hide the list with `composedButNotPlaced`, count the navigation-bar bottom inset once). Spec write-backs from #137–#143: VISUAL_SPEC Medium dormant selection, hide-list preference persistence (also FEATURES NAV-6), which big mid-pane states span both panes, the 440dp login column including its side padding, and the mobile font-size popover details. The visual mismatches that still need an on-device comparison were left as-is and listed in the PR. The web `Aa` gap found along the way is #145.
+
+---
+
+### #145 — Web: reader `Aa` opens the font-size picker (READ-3) instead of cycling 14 / 18 / 22 `[ ]`
+
+FEATURES.md READ-3 (platform `both`) says `Aa` opens a font-size picker bound to `UserPrefs.fontSize`, with the active value shown and a choice persisted immediately; [spec/VISUAL_SPEC.md](spec/VISUAL_SPEC.md) §Web · Reader pane / *Font-size picker* specifies it (anchored under the button, six 30×30 cells 14 / 16 / 18 / 20 / 22 / 24, `ink` background on the active one, closes on pick). The web client never built it: `wireReaderActions` in [ReaderPane.kt](web/src/jsMain/kotlin/eu/monniot/feed/web/ui/feed/ReaderPane.kt) cycles `14 → 18 → 22 → 14` on each click of `#reader-aa-btn`, so 16 / 20 / 24 are unreachable from the reader and there is no indication of the current value. The Android client met READ-3 in #142 (`FontSizePickerPopover`); this brings web to parity.
+
+**Acceptance criteria**
+- Clicking `Aa` toggles a popover anchored under the button per VISUAL_SPEC §Web · Reader pane / *Font-size picker* (right 0, top 38, `panel` background, 1px `borderStrong`, 4px radius, 8px padding, 4px gaps, six 30×30 cells 14–24, active cell `ink` / `panel`, sans 12px tabular-nums). Picking a value calls `viewModel.updateFontSize(value)` (persisted, clamped by `UserPrefs`), re-renders the body in place without resetting scroll (SET-3) and closes the popover. The popover also closes on an outside click, on `Escape`, and when the user opens another article.
+- The cycle logic in `wireReaderActions` is removed; the active cell always reflects `viewModel.prefs.value.fontSize`.
+- Keyboard accessible: the trigger exposes `aria-expanded` / `aria-haspopup`, the cells are buttons, and `Escape` returns focus to `Aa`.
+- Tests: `./gradlew :web:jsTest` gets a DOM test (next to `ReaderPaneScrollResetTest` / `ReaderPaneFooterTest`) that opens the popover, asserts the six options and the active cell for a non-default size (READ-3, e.g. 22 -> READ-4), picks 20 and asserts `prefs.fontSize == 20`, the body's computed size and that the popover closed, and asserts an outside click closes it. 0 failures.
+
+**Related:** #142 (Android picker), FEATURES.md READ-3 / READ-4 / SET-3.
+
+---
+
+### #146 — Reader: improve the reading experience (typography, justification) `[ ]`
+
+The reader is good but not great; it needs a design pass on typography before more polish lands. The most visible problem: body copy is set `TextAlign.Justify` with no hyphenation ([ReaderScreen.kt:625](app/src/main/java/eu/monniot/feed/ui/reader/ReaderScreen.kt)), which opens wide word gaps and rivers in narrower columns — very noticeable in the Fold 8 Expanded side-by-side reader (~433dp text column), e.g. "9006    SP7    processors    with    their    incredible". Scope it as an umbrella: justification, measure (line length) on cover vs inner screens, line height, paragraph spacing, lede and in-article heading styles, and parity with the web reader.
+
+**Acceptance criteria**
+- A short design note updates [spec/VISUAL_SPEC.md](spec/VISUAL_SPEC.md) §Mobile (Android) · Reader (and §Web · Reader pane if parity changes): alignment choice (left-aligned, or justified only with `Hyphens.Auto` + `LineBreak.Paragraph`), target measure per layout, line height / paragraph spacing, lede and heading styles. Maintainer signs off on the design before implementation; split follow-up tickets if it grows.
+- The Android reader implements the agreed typography on all three variants (`Push`, `PaneWithBack`, `SideBySide`); no wide word gaps in the Expanded reader.
+- Tests: `ReaderScreenTest` asserts the chosen text alignment / hyphenation on the body style for each variant; `./gradlew :app:testDebugUnitTest` green. If web changes, `./gradlew :web:jsTest` covers the new body styles. Visual check on the Fold 8 (cover + inner) against the updated spec.
+
+**Related:** #140 (reader variants), #142 (font-size picker), FEATURES.md READ-*.
 
 ---
 

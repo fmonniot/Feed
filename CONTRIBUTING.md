@@ -242,6 +242,22 @@ Expected: 50 tests pass. Gradle automatically runs `cargo build` first (the inte
 ./gradlew :app:testDebugUnitTest -PskipServerBuild
 ```
 
+### Android UI tests per layout
+
+The Android shell has three layouts chosen by window **width** (`WindowLayout` in `app/src/main/java/eu/monniot/feed/ui/shell/WindowLayout.kt`): **Compact** (< 600dp, bottom tab bar), **Medium** (600–839dp, rail + one pane) and **Expanded** (≥ 840dp, rail + list/reader panes). The Galaxy Z Fold 8 sizes the spec is written against are the cover 475 × 751dp (Compact), the inner screen in landscape 933 × 704dp (Expanded) and in portrait 704 × 933dp (Medium); see [spec/VISUAL_SPEC.md](spec/VISUAL_SPEC.md) §Mobile layout. A UI test must say which layout it runs in, and there are two ways to force one:
+
+- **Provide the layout (fast, no real window).** Pass `layout = WindowLayout.Expanded` to the stateless `AdaptiveShellContent` (it provides `LocalWindowLayout` and `LocalContentStartInset` to everything inside it), or wrap a leaf composable in `CompositionLocalProvider(LocalWindowLayout provides ...)`. `LocalWindowLayout` defaults to Compact, so a test that provides nothing behaves like the cover. Use this for "which chrome / which pane is shown" assertions (`AdaptiveShellRailTest`, `HideListTest`, `AdaptiveShellListDetailTest`).
+- **Size the window with a Robolectric qualifier.** `@Config(sdk = [36], qualifiers = "w933dp-h704dp-land")`, `"w704dp-h933dp-port"` or `"w475dp-h751dp-port"` on the class or on one test. `ProvideWindowLayout` (what `MainActivity` uses) derives the layout from `LocalWindowInfo.containerSize`, so the real code path runs, and the window really has that width. Use this whenever the assertion is about real geometry (column widths, centring, 560dp sheets, 76dp rail) or about the width-to-layout wiring itself (`LoginScreenTest`, `FeedBottomSheetLayoutTest`, `MainActivityRecreationTest`). With these qualifiers and no density, Robolectric renders 1px = 1dp, so bounds read back directly in dp.
+
+The breakpoint arithmetic itself is the pure `windowLayoutFor(widthDp)`; test the 599/600/839/840 boundaries there (`WindowLayoutTest`) rather than through a window. Prefer a forced layout when you only need a layout, and a qualifier when you need a size, since a qualifier test also pays for a real window.
+
+Other techniques the Fold 8 tests rely on:
+
+- **Fake window insets.** Robolectric reports none, so dispatch them: build a `WindowInsetsCompat` (status bar top, navigation bar bottom, IME) and call `ViewCompat.dispatchApplyWindowInsets(hostView.rootView, insets)` on the UI thread, where `hostView = LocalView.current` captured in `setContent` (`TabScreenHeaderTest`, `AdaptiveShellRailTest`, and the IME case in `LoginScreenTest`).
+- **Pixel assertions.** Annotate the class with `@GraphicsMode(GraphicsMode.Mode.NATIVE)` and use `captureToImage()`; the default graphics mode returns no real pixels (`ArticleRowOpenPixelTest`, `ReaderScreenVariantTest`).
+- **Snackbars.** In rail mode (Medium / Expanded) `AdaptiveShellContent` owns one shell-level `SnackbarHostState` and provides it as `LocalShellSnackbarHostState`; screens post to it when it is non-null and keep their own in-screen host otherwise (Compact, standalone screen tests). Assert on the shell host with `SHELL_SNACKBAR_HOST_TAG` (`FeedSnackbarTest`).
+- **Fold / rotate.** Layout switches are tested with `StateRestorationTester` (`FoldContinuityTest`: one test per row of VISUAL_SPEC's *Fold continuity* table); the real Activity path is `MainActivityRecreationTest` (launch `MainActivity` under the cover qualifier, `RuntimeEnvironment.setQualifiers(...)`, `recreate()`).
+
 ### Full suite
 
 ```sh
@@ -322,6 +338,8 @@ platform so the files line up.
 
 The entire UI lives in `app/src/main/java/eu/monniot/feed/MainActivity.kt`. All screens are `@Composable` functions in that file. The ViewModel is wired in `FeedApplication.kt`.
 
+(The shell, rail / tab bar and list-detail panes live in `app/src/main/java/eu/monniot/feed/ui/shell/`; read *Android UI tests per layout* and the fold-state gotchas below before changing them.)
+
 `FeedViewModel` in `app/` is a thin wrapper around the shared `FeedViewModel` — it just provides `viewModelScope` as the `CoroutineScope` and delegates all calls through. Add new state or actions to the shared `FeedViewModel` first; then expose them in the Android wrapper.
 
 ### Changing the web UI
@@ -351,5 +369,11 @@ The router is hash-based (`parseHash` / `navigate`). If you add a new route, upd
 - **AGP 9.2 KMP library plugin syntax.** The `shared/` module uses `com.android.kotlin.multiplatform.library`. Configure the Android target inside `kotlin { android { ... } }` — the block is *nested inside* `kotlin { }`, not the classic top-level `android { }` block from `com.android.library`. (AGP 9.0 named this nested block `androidLibrary { }`; AGP 9.2 renamed it to `android { }`, same extension type — see ticket #111.)
 
 - **Robolectric SDK 36.** The `SharedPreferencesSettings` from multiplatform-settings requires a Context; tests supply one via `ApplicationProvider.getApplicationContext()`. `MapSettings` (from the separate `multiplatform-settings-test` artifact) is not currently a dependency — use `SharedPreferencesSettings.Factory(context).create("name")` in Android tests instead.
+
+- **A fold recreates the Activity: state that must survive it is hoisted above the layout switch.** `MainActivity` has no `android:configChanges`, so folding, unfolding and rotating the Fold 8 recreate it, and the new width may select a different `WindowLayout`. `rememberSaveable` restores by *composition position*, so state created inside a layout-specific branch (the Compact reader overlay, the Expanded reader pane, a list that only exists while it has rows) is looked up at a different position afterwards and is silently reset. Put anything the user would notice losing in `ShellState` (`rememberShellState(selectedArticleId)` in `ui/shell/ShellState.kt`, called first thing in `MainTabShell`) or in the `FeedViewModel`, which survives recreation, and pass it down as a parameter (e.g. `FeedScreenContent(listState = ...)`, `ReaderScreen(scrollState = ...)`). Per-article state (reader scroll, the font-size popover) is keyed by `selectedArticleId`, so another article starts at the top. The open article is VM state (`openArticle` / `closeArticle` / `selectedArticle`), not a navigation route. When you add a new piece of UI state, decide which side of that line it is on and add a `FoldContinuityTest` case if it must survive.
+
+- **Keep the tab `NavHost` (`content()`) at the same composition parent chain in every layout.** `AdaptiveShellContent` is one `Row { rail?; Box { CenteredColumnPane > Scaffold > content() ; reader } }` whatever the layout: only the chrome beside it (rail / tab bar) and modifiers on its ancestors change, and the reader is a *sibling* of that chain, never a parent. Wrapping `content()` in a layout-specific parent moves it, which resets the inner `NavHost`'s saved back stack and the list scroll. Likewise, hide the Expanded list with `Modifier.composedButNotPlaced` (it stays composed, so its `LazyListState` and the `NavHost` survive and showing it again restores the same scroll position) rather than removing it from the tree.
+
+- **Bottom insets: count the navigation-bar inset once.** On Compact the tab bar carries it (the `Scaffold` `innerPadding` includes the tab bar's height); in rail mode there is no tab bar, so `AdaptiveShellContent`'s content `Box` pads `WindowInsets.navigationBars` bottom itself, and the shell snackbar host sits 16dp above it. A screen that adds its own bottom inset on top of either one double-counts it. Headers pad with `WindowInsets.statusBars` only (never `systemBars`, which also adds the bottom inset at the top).
 
 - **Server config is never tracked in git.** `server/config.toml` and `server/test.db` are both `.gitignore`'d. The template is `server/config.example.toml`.
