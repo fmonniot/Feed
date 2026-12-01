@@ -96,7 +96,7 @@ Tests:
 
 ### Phase 3 — Navigation rail + centred Feeds/Settings column (Medium & Expanded)
 
-- `FeedNavRail` (new, next to `FeedTabBar`): 76dp, `panel`, 1px right border, top padding `top-inset + 14`, bottom `bottom-inset + 14`; "Feed." wordmark (serif 15/500, −0.01em, accent dot — reuse/scale `FeedWordmark`) placed on the page title's baseline (13dp below the top padding); four destinations vertically centred, same glyphs/colours/pill/weights as the tab bar (factor the item into a shared `NavDestinationItem`). The rail never hides.
+- `FeedNavRail` (new, next to `FeedTabBar`): 76dp, `panel`, 1px right border, top padding `top-inset + 14`, bottom `bottom-inset + 14`; "Feed." wordmark (serif 15/500, −0.01em, accent dot — reuse/scale `FeedWordmark`) placed on the page title's baseline (13dp below the top padding); four destinations vertically centred, same glyphs/colours/pill/weights as the tab bar (landed as a shared `NavDestinationItem`; the review-polish PR then gave the rail its own compact `RailDestinationItem` at the story board's sizing: 18dp glyph, 10sp label, ~57dp per item). The rail never hides.
 - Shell chooses `bottomBar = FeedTabBar` (Compact) or `Row { FeedNavRail; content }` (Medium/Expanded), with the `NavHost` at the same parent chain (decision 5). Set `LocalContentStartInset = 76.dp` under the rail.
 - Feeds and Settings: wrap header + body in a `widthIn(max = 640.dp)` column centred in the space right of the rail; draw 1px left/right hairlines **only when** the available width > 640dp (Expanded), none in Medium.
 
