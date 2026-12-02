@@ -509,8 +509,10 @@ impl FeedFetcher {
 
                             let link = entry.links.first().map(|l| l.href.clone());
 
-                            let published =
-                                entry.published.or(entry.updated).map(|dt| dt.timestamp());
+                            let published = entry
+                                .published
+                                .or(entry.updated)
+                                .map(|dt| dt.timestamp().as_second());
 
                             // Extract author from entry authors, falling back to feed authors
                             let author = entry

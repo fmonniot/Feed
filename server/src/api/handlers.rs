@@ -385,7 +385,10 @@ pub async fn add_feed_handler(
             .map(|s| s.as_str())
             .or_else(|| entry.summary.as_ref().map(|s| s.content.as_str()));
         let link = entry.links.first().map(|l| l.href.as_str());
-        let published = entry.published.or(entry.updated).map(|dt| dt.timestamp());
+        let published = entry
+            .published
+            .or(entry.updated)
+            .map(|dt| dt.timestamp().as_second());
         let author = entry
             .authors
             .first()
