@@ -403,6 +403,86 @@ mod tests {
         assert_eq!(articles[0].author.as_deref(), Some("Test Author"));
     }
 
+    /// Run `process_feed` against `feed_url` and return the stored articles'
+    /// `(guid, published)` pairs, sorted by guid.
+    async fn process_and_collect_published(feed_url: &str) -> Vec<(String, Option<i64>)> {
+        let test_db = TestDatabase::new().await.unwrap();
+        let feed_id = test_db.db.add_feed(feed_url, 30).await.unwrap();
+        let feed = Feed {
+            id: feed_id,
+            url: feed_url.to_string(),
+            title: None,
+            last_fetched: None,
+            fetch_interval_minutes: 60,
+            error_count: 0,
+            etag: None,
+            last_modified: None,
+            category_id: None,
+            custom_title: None,
+            is_paused: false,
+            consecutive_410_count: 0,
+            first_410_at: None,
+            retry_after: None,
+            consecutive_not_modified: 0,
+            last_error_kind: None,
+            last_http_status: None,
+            position: 0,
+        };
+
+        FeedFetcher::new()
+            .unwrap()
+            .process_feed(&test_db.db, &feed, None, None)
+            .await
+            .unwrap();
+
+        let mut out: Vec<_> = test_db
+            .db
+            .get_articles_by_feed(feed_id, 10, 0, None, None, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.guid, a.published))
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// `process_feed` stores an RSS item's `pubDate` as Unix seconds. feed-rs
+    /// 3.1 moved its date fields from chrono to `jiff::ZonedDateTime`, so this
+    /// guards the conversion.
+    #[tokio::test]
+    #[serial]
+    async fn test_process_feed_stores_rss_pubdate_as_unix_seconds() {
+        let mock_server = MockFeedServer::new().await;
+        let feed_url = mock_server.setup_rss_feed().await;
+
+        let published = process_and_collect_published(&feed_url).await;
+        assert_eq!(
+            published,
+            vec![
+                // Mon, 02 Jan 2022 12:00:00 +0000
+                ("test-article-1".to_string(), Some(1_641_124_800)),
+                // Mon, 02 Jan 2022 13:00:00 +0000
+                ("test-article-2".to_string(), Some(1_641_128_400)),
+            ]
+        );
+    }
+
+    /// An Atom entry without `<published>` falls back to `<updated>`.
+    #[tokio::test]
+    #[serial]
+    async fn test_process_feed_falls_back_to_atom_updated() {
+        let mock_server = MockFeedServer::new().await;
+        let feed_url = mock_server.setup_atom_feed().await;
+
+        let published = process_and_collect_published(&feed_url).await;
+        assert_eq!(
+            published,
+            // 2022-01-02T12:00:00Z
+            vec![("test-article-1".to_string(), Some(1_641_124_800))]
+        );
+    }
+
     /// The out-of-band `probe_pending_links` job picks up articles left with
     /// `link_status IS NULL` by the fetch loop and fills them in.
     #[tokio::test]
