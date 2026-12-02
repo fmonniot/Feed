@@ -1,0 +1,265 @@
+# Article rendering — inventory of problematic cases
+
+**Date:** 2026-12-02 15:50 PST
+**Status:** first pass (Claude), ready for the owner's own additions.
+
+Purpose: a reference list of real-world article shapes that the Android reader and the web reader handle badly (or that we have not verified), taken from the production database. This is an *inventory*, not a plan: nothing here has been fixed, and the "Suggested direction" lines are only hints for whoever picks a case up.
+
+## How this was built
+
+- **Data:** `prod.db` snapshot downloaded 2026-12-02: 7,291 articles from 127 feeds; 7,170 have non-empty `content`.
+- **Renderers examined:**
+  - Android: `htmlToContentSegments` in [ReaderScreen.kt](../app/src/main/java/eu/monniot/feed/ui/reader/ReaderScreen.kt) (Jsoup → `AnnotatedString`/image segments, small hand-written allowlist).
+  - Web: `sanitizeHtml` in [HtmlSanitizer.kt](../web/src/jsMain/kotlin/eu/monniot/feed/web/ui/feed/HtmlSanitizer.kt) (regex allowlist, result injected as raw HTML) + `[data-reader-body]` rules in `tokens.css`.
+  - List/metadata: `excerpt()` / `minutesToRead()` in [Excerpt.kt](../shared/src/commonMain/kotlin/eu/monniot/feed/shared/util/Excerpt.kt), title/date mapping in `FeedRepository.kt`.
+- **Confidence markers** used on every case:
+  - ✅ **Verified** — I ran the real Android `htmlToContentSegments` on a minimal snippet (throwaway JVM test, since deleted) and saw the output.
+  - 📖 **Code-read** — derived from reading the code; not executed. Web-side claims are all of this kind (the sanitizer was not run).
+  - 🔍 **Needs eyes** — depends on layout/device behaviour (what it actually *looks* like); needs a screenshot or device check.
+- **Counts** are "articles / feeds" in this snapshot and come from regex scans of the stored HTML, so treat them as ±a few percent. Article IDs are `articles.id` in `prod.db`.
+- Perf measurements (case AR-33) must be taken on CI, not on the shared local box.
+
+## Summary table
+
+| ID | Case | Android | Web | Articles (feeds) |
+|---|---|---|---|---|
+| AR-01 | `<div>`/`<section>`/`<figure>` etc. have no block break | ✅ text runs together | 📖 collapses into text | 1,737 block-ish tags (`div` alone: 1,272) |
+| AR-02 | `<h1>`, `<h4>`–`<h6>` | ✅ heading glued to next paragraph | 📖 shown as plain text | 342 |
+| AR-03 | Lists: `<ol>`, nesting, `<li><p>` | ✅ numbers become bullets, nesting flat | ok (browser) | 475 `ol`, 90 nested, 210 `li>p` |
+| AR-04 | Tables | ✅ cells concatenated | 📖 cells concatenated | 77 (24) |
+| AR-05 | `<hr>`, `<dl>`, `<details>`, `<figcaption>`, `<center>` | ✅ lost/merged | 📖 stripped | 325 / 13 / 7 / 102 / 5 |
+| AR-06 | Code blocks (`<pre>`, `<xmp>`, nbsp-indented `<div>` code) | ✅ `<xmp>` vanishes; 🔍 pre wrapping | 📖 `<xmp>` collapses | 423 pre; 4 xmp |
+| AR-07 | Blockquotes | ✅ italic only, extra blank lines | ok (browser default) | 566 |
+| AR-08 | Inline formatting dropped (`b i u del sup sub small mark abbr`) | ✅ u/del/sup/sub flat | 📖 `<b>`/`<i>` also dropped | web: 1,353 / android: 322 (`sup`) + others |
+| AR-09 | Footnotes / in-page `#anchor` links | 🔍 unknown | 📖 opens new tab, target missing | 363 (19) + 120 anchors |
+| AR-10 | Relative links | 📖 not resolved | 📖 not resolved | 254 (34) |
+| AR-11 | `mailto:`/`tel:` links | ok | 📖 link dropped | 126 (17) |
+| AR-12 | Relative image URLs | ok (resolved) | 📖 broken images | 562 imgs / 201 (15) |
+| AR-13 | Tracking pixels & tiny icons | ✅ emitted as image 🔍 blown up | 📖 loaded (privacy) | 54 pixels, 23 icons |
+| AR-14 | Hidden content (`display:none`) | ✅ shown | 📖 shown | 182 (11) |
+| AR-15 | `<img title="…">` (xkcd punchline etc.) | ✅ dropped | 📖 dropped | 95 |
+| AR-16 | SVG / animated-GIF / WebP images | 📖 no SVG/GIF decoder declared | 📖 `data:image/svg` blocked | 80 svg imgs / 137 gifs |
+| AR-17 | Embedded video/iframes/podcast players | ✅ silently dropped | 📖 silently dropped | 137 iframes (112 YouTube/Vimeo), 17 `<video>` |
+| AR-18 | Scripts / canvas / MathJax / gist embeds | ✅ dropped (leaves orphan text) | 📖 same | 134 (17) with `<script>` |
+| AR-19 | MathML (KaTeX output) | ✅ duplicated "n2n^2" | 📖 likely same | 3 (+ MathJax sources) |
+| AR-20 | Empty bodies | 🔍 blank pane | 🔍 blank pane | 1,310 (18%) |
+| AR-21 | Teaser-only bodies / plain-text summaries | ok but thin | collapses newlines | Phoronix 1,162; Swizec 70 |
+| AR-22 | Titles: empty, entities, template junk | 🔍 | 🔍 | 15 + 9 + 1 |
+| AR-23 | Dates: year 0001, 1970, future | 🔍 | 🔍 | 15 + 21 + 1 |
+| AR-24 | Title repeated as first heading in body | ✅ (structure) | ✅ (structure) | 163 (5) |
+| AR-25 | Excerpt/reading-time: entities and CSS/JS leak | 📖 | 📖 | 1,317 entities; 18 start with `<style>/<script>` |
+| AR-26 | Mojibake in upstream content | — | — | 6 (2) |
+| AR-27 | Footer/share-button/ad boilerplate | — | — | ~164 |
+| AR-28 | Empty `<p>`, runs of `<br>` | ✅ 4+ blank lines | ok | 137 / 86 |
+| AR-29 | Fixed-`sp` heading/code sizes ignore font-size pref | 📖 | n/a | all with h2/h3/pre |
+| AR-30 | Web sanitizer breaks on `>` inside attribute values | n/a | 📖 attribute text leaks | 6 (2) |
+| AR-31 | Plain-text newlines (no tags) | ✅ preserved | 📖 collapsed | 10 (2) |
+| AR-32 | Very long tokens / wide `<pre>` | 🔍 | 🔍 | 28 / 89 |
+| AR-33 | Huge articles (>100 KB) | 🔍 | 🔍 | 135; 5 over 300 KB; max 2.7 MB |
+
+---
+
+## A. Block structure
+
+### AR-01 — Block containers don't produce line breaks (Android) / don't produce structure (web)
+- **What:** Android's `appendNode` only emits `\n\n` after `<p>`, `<h2>`, `<h3>`, `<pre>`, `<li>`/`<blockquote>`. Everything else (`div`, `section`, `figure`, `figcaption`, `center`, `aside`, `footer`, `dl/dt/dd`, `details/summary`, `table` cells…) falls into the generic "recurse into children" branch with no separator. Web's `stripUnknownTags` turns *closing* block tags in a small list into `\n` (which HTML then collapses to a space) and drops every other tag.
+- **Verified (Android):** `<div>first</div><div>second</div>` → `firstsecond`; `intro text<div>block</div>tail` → `intro textblocktail`.
+- **Prod prevalence:** 1,272 articles use `<div>`; 1,737 use at least one block-ish tag that Android doesn't separate. Worst shapes: Blogger posts (Android Developers' Blog: every paragraph is `<div>…</div><div><br/></div>`), Medium (`<figure>`), WordPress block themes, Substack.
+- **Examples:** 4229–4251 (Android Developers' Blog), 1731–1733 (Netflix/Medium), 11549 (RiftCat, `<div><center>`), 12006 (Tu mourras moins bête).
+- **Suggested direction:** treat `div`/`section`/`figure`/`aside`/`footer`/`header`/`details`/`dd`/`dt`/`tr` as block (ensure a paragraph break before and after, collapse consecutive breaks).
+
+### AR-02 — Headings other than `<h2>`/`<h3>`
+- **What:** `<h1>` and `<h4>`–`<h6>` are unknown tags on both clients. Android: text is appended with no break → heading glued onto the next paragraph. Web: tag stripped → plain-weight text.
+- **Verified (Android):** `<h4>Heading</h4><p>Body text</p>` → `HeadingBody text`; same for `<h1>`.
+- **Prod:** `<h1>` 228 articles (17 feeds; Marc Brooker uses `<h1>` for *every* article's first line, Metadata uses `<h1>` for talk titles), `<h4>`–`<h6>` 115 articles (22 feeds; Dan Luu 55, Netflix 21, Rust Blog project-goals posts).
+- **Examples:** 836–839 (Metadata, h1), 1437 (Rust Blog, h4 inside long posts), 1731 (Netflix h4 as subsection titles).
+- **Direction:** map h1→h2 style, h4–h6→h3 style (or a dedicated scale), always followed by a paragraph break.
+
+### AR-03 — Lists
+- **What (Android):** `<ol>` renders `• ` bullets, never numbers; nested lists are flat (no indent) and nested items get glued (`• a• b`); `<li><p>…</p></li>` produces three newlines between items. Web uses native `<ol>/<ul>` so ordering/nesting works.
+- **Verified (Android):** `<ol><li>one</li><li>two</li></ol>` → `• one⏎• two`; `<ul><li>a<ul><li>b</li></ul></li></ul>` → `• a• b`; `<li><p>a</p></li><li><p>b</p></li>` → `• a⏎⏎⏎• b`.
+- **Prod:** 475 articles with `<ol>`, 90 with nested lists, 210 with `<li><p>`, 3 with `start=`/`type=`/`reversed`.
+- **Direction:** numbered lists need a counter per `<ol>` (honour `start`); indent by nesting depth; hanging indent needs a paragraph-level style (Compose `ParagraphStyle`), which the current single-`AnnotatedString`-per-segment model supports.
+
+### AR-04 — Tables
+- **What:** no table support on either client. Android: cells concatenate with no separator; web: tags stripped, cell text runs together.
+- **Verified (Android):** `<table><tr><th>go</th><th>c++</th></tr><tr><td>1</td><td>2</td></tr></table>` → `goc++12`.
+- **Prod:** 77 articles / 24 feeds (Dan Luu 22 — several are *colour-coded data tables* using `<font bgcolor>` cells, e.g. 14720, 14725; V8 9; Psychosomatic 9; Android Developers' Blog 4235/4237/4239; brandur 1177 with `align="right"` headers).
+- **Direction:** at minimum emit cell separators and row breaks; ideally a real table (web: allow `table/thead/tbody/tr/th/td` with horizontal scroll wrapper; Android: a small grid composable segment type, like `ContentSegment.Image`).
+
+### AR-05 — Other structural tags
+| Tag | Prod | Android | Web |
+|---|---|---|---|
+| `<hr>` | 325 articles (33 feeds; Dan Luu 106, Netflix 41, 24 ways 24) | ✅ ignored (a paragraph gap only) | 📖 stripped |
+| `<figure>/<figcaption>` | 268 / 102 | ✅ caption glued to next text (`Caption herenext`) | 📖 `figcaption` closing → `\n`, figure → ignored |
+| `<dl><dt><dd>` | 13 | ✅ `TermDef` | 📖 stripped |
+| `<details><summary>` | 7 (Dan Luu uses them for collapsible sections) | ✅ `ClickHidden stuffafter` — summary and body run together | 📖 stripped, always expanded |
+| `<center>`, `<font>` | 16 (Dan Luu, RiftCat, V8) | ✅ `cfafter` (no break) | 📖 stripped |
+| `<read-more>`, `<name content="IMG">`, `<data-lsp>` (custom/garbage tags) | 17 | ✅ harmless (children rendered) | 📖 harmless except `data-lsp` (AR-30) |
+| `<noscript>` | 1 (Rust Blog 15586) | ✅ fallback text *is* rendered (`NOSCRIPT TEXT`) | 📖 likely same |
+
+### AR-06 — Code
+- **`<xmp>`** (ONGOING DEV: 13335, 13338, 13354, 13357): ✅ Android renders **nothing** (Jsoup keeps `<xmp>` as raw data, not a text node, so the whole snippet disappears). 📖 Web strips the tag and the code becomes a collapsed prose run.
+- **Code indented with `&nbsp;` inside `<div>`/`<span>` instead of `<pre>`** (Android Developers' Blog 4244, 4251; Psychosomatic 11520): breaks lines are `<div>`s → combined with AR-01 the whole snippet becomes one long line.
+- **`<pre>` with highlighted `<span>`s:** 139 articles. ✅ Android preserves the text (spans are walked), but 🔍 there is no background/border/horizontal scroll — long lines (89 articles with a line >120 cols) wrap in the middle of tokens. Web has a styled, scrollable `<pre>` (tokens.css:195).
+- **`<pre>` containing `<div>`** (10 articles): handled by the Blogger fix on web (existing test), Android adds a newline per non-inline child — 🔍 check double breaks.
+- **Gist embeds** (`<script src="gist.github.com/…">`, Psychosomatic 11513, 11514 and others): code is not in the feed at all; both clients drop the script silently → empty gap. See AR-18.
+
+### AR-07 — Blockquotes
+- ✅ Android: italic only, no quote bar/indent; `<blockquote><p>a</p><p>b</p></blockquote>` → `a⏎⏎b⏎⏎⏎` (three newlines after, because `<p>` adds two and `<blockquote>` adds another). Nested blockquotes (9 articles) are indistinguishable from top-level ones.
+- 📖 Web: browser-default indent, fine.
+- Prod: 566 articles (49 feeds), 489 with `<blockquote><p>`.
+
+---
+
+## B. Inline formatting and links
+
+### AR-08 — Formatting that is silently dropped
+- **Web allowlist is `strong`/`em` only**, so `<b>` and `<i>` lose their formatting (542 articles / 20+ feeds use them; Blogger-hosted and Metadata posts lean on them). Also stripped on web: `u`, `del`/`strike`/`s`, `sup`, `sub`, `small`, `mark`, `abbr`, `cite`, `q`, `kbd` is kept. 1,353 articles use at least one of the stripped tags.
+- **Android** handles `b`/`i` but ✅ flattens `u`, `del`, `sub`, `sup`, `small`, `mark`: `<p>a <del>b</del> <u>c</u> H<sub>2</sub>O</p>` → `a b c H2O`. **Strikethrough matters semantically** (Metadata 836, 839: `<strike>AI</strike>, sorry Gary, Neurosymbolic AI` reads as nonsense without it).
+- `<sup>`: 322 articles / 24 feeds (almost all footnote markers: Dan Luu 102, Marc Brooker 94). ✅ Android renders `text1.` — the footnote number is glued to the word.
+
+### AR-09 — Footnotes and in-page anchors
+- **Prod:** 363 articles / 19 feeds contain `href="#…"`; 120 contain `<a id=…>`/`<a name=…>` anchors (Marc Brooker 95, Juho Snellman 7, Dan Luu 7, jmoiron 871/6127).
+- 📖 Web: `href="#fn"` is kept, `target="_blank"` forced, and element `id`s are stripped → clicking opens a new tab at `<app origin>/#fn` and the target doesn't exist. Footnote back-links likewise.
+- 🔍 Android: `LinkAnnotation.Url("#1")` is handed to the system URL handler; behaviour is unverified (probably a no-op or an error toast).
+- **Direction:** keep `id`s and handle `#` links as in-reader scrolls (web: `scrollIntoView`; Android: map anchor → segment/offset) or drop the link styling for unresolvable anchors.
+
+### AR-10 — Relative links
+- **Prod:** 254 articles / 34 feeds (William Durand 42, Let's Encrypt 36, Peakscale 29) with `href="/path"` or `href="path"`.
+- 📖 Web: `isAllowedHref` allows relative URLs but the reader never resolves them against the article's URL, so they resolve against the *app's* origin. 📖 Android: `node.attr("href")` (not `absUrl`) is used, so it is passed through unresolved. (Images *are* resolved on Android — links are not.)
+- Related upstream junk: Rust Blog 1437 has `href="ttps://github.com/…"` (typo in source) — nothing to do, but good to know when testing "bad link" handling.
+
+### AR-11 — `mailto:`/`tel:`/other schemes
+- 📖 Web: `isAllowedHref` allows only http(s), `//` and scheme-less → `mailto:` links lose their `href` and turn into plain text. 126 articles / 17 feeds (Let's Encrypt 51, The Third Bit 26, Crystal 15). Android keeps them.
+
+### AR-14 — Hidden content is shown
+- Inline `style="display:none"`/`hidden`/`aria-hidden` is not honoured: ✅ Android renders `<span style="display:none">SECRET</span>` as `SECRET` and renders `<img … style="display:none">` as a real image. 📖 Web strips `style` on everything except `<img>` (where it is replaced with `max-width:100%`), so hidden text and hidden images show there too.
+- **Prod:** 182 articles with `display:none`/`visibility:hidden`; the clear cases are the **54 Android Developers' Blog articles that start with a hidden hero `<img>`** (4229, 4230, 4231, …) — an extra image rendered above the real content — and 13 `<span style="display: none;">` blocks (4242).
+
+---
+
+## C. Images and media
+
+### AR-12 — Relative image URLs
+- 562 `<img>`s / 201 articles / 15 feeds have relative `src` (Marc Brooker `/blog/images/…`, brandur `/assets/…`, Let's Encrypt `/images/blog/…`, William Durand, The Observation Deck `images/battletris-selfie.webp`).
+- Android resolves them with the article URL as base. 📖 Web does not → broken images.
+
+### AR-13 — Tracking pixels and tiny images
+- **Pixels:** 54 articles / 4 feeds embed a 1×1 image (`medium.com/_/stat?event=post.clientViewed…` in every Netflix/Medium article). ✅ Android turns each into an image segment; since segments use `ContentScale.FillWidth`, a 1×1 image will be scaled to column width — 🔍 probably an empty square or a stripe of blank space. 📖 Web loads it too (invisible, but it's a privacy leak: the server learns you read the article).
+- **Icons:** 23 images ≤32 px (AddToAny share icons in *Please Listen to Me*, 11063–11066 …). 🔍 Android scales them to full width.
+- **Direction:** drop `width|height <= 2` images and known stat endpoints; do not upscale small images (use `ContentScale.Inside` / respect intrinsic size).
+
+### AR-15 — `<img title="…">` is dropped
+- 95 articles use long `title` attributes on images; xkcd (74 articles, e.g. 376, 377) puts the *punchline* there. Neither client surfaces it (Android reads only `alt`; web sanitizer rebuilds `<img>` with only `src`/`alt`/`style`). Direction: show the title as a caption under the image.
+
+### AR-16 — Image formats
+- 📖 Android: only `coil-compose` + `coil-network-okhttp` are declared (no `coil-svg`, no `coil-gif`). SVG files (80 imgs / 16 articles / 8 feeds: brandur 1177, Let's Encrypt 2396, …) and `data:image/svg+xml` (V8 blog 11767, 12 imgs) likely fail to render; animated GIFs (137 imgs / 68 articles / 20 feeds; Android Developers' Blog uses many) likely show only the first frame. 🔍 verify on device.
+- 📖 Web: `data:image/svg…` is deliberately rejected (V8 11767 shows blank images); all other formats are native.
+- WebP/AVIF (179 imgs / 44 articles): fine on modern browsers and API 28+; 🔍 AVIF decoding on older Android.
+- `srcset`/`<picture>`: all 2,979 `srcset` images in prod also have a plain `src`, so nothing breaks, but both clients download the biggest default (e.g. Substack `w_1456`), which is wasteful on mobile. Lazy-load variants (`data-src`) were **not found** in this data set but would be dropped on both (✅ Android: `<img src="" data-src="…">` → nothing).
+
+### AR-17 — Embedded media is silently dropped
+- **iframes:** 137 articles / 33 feeds. Hosts: YouTube (126 + 34 nocookie), Dan Luu's own interactive widgets (25, several with `srcdoc`), Art19 and Transistor podcast players (11), Embedly (7), Vimeo, SpeakerDeck, SlideShare, Apple Podcasts, GitHub buttons. ✅ Android: `<p>before</p><iframe…></iframe><p>after</p>` → just `before`/`after`. No link, no placeholder, no thumbnail.
+- **Video-only/embed-only posts:** 9 YouTube articles have <200 characters of text; 1746 and 5112 (Alexander Guz) and 4552 (Jessitron) have **zero** text, so the body is empty. 198 articles overall have <40 characters of text and an embed/image/video.
+- **`<video>`:** 17 articles / 8 feeds (Anno Union 5139–5145, Dan Lew 4513, William Durand 11678). ✅ Android drops the player but renders the fallback sentence `Your browser doesn't support video`. Poster and `<source>` are ignored on both.
+- **`<object>` PDFs/SVG** (Public Object 15455, Psychosomatic 11515): dropped.
+- **Direction:** replace each dropped embed with a tappable "▶ Watch on YouTube" / "Open embed" row (title + thumbnail where derivable: `i.ytimg.com/vi/<id>/hqdefault.jpg`), instead of nothing.
+
+### AR-18 — Scripts, canvas, MathJax
+- `<script>` is removed (good) but the page often relies on it: 134 articles / 17 feeds. Marc Brooker (46) ships MathJax config scripts, so inline math appears as raw `\( … \)` / `$ … $` TeX; 6 of his posts embed `<canvas>` simulations with `<input type=range>` controls (1535, 14230, 14232, 14267, 14884) that render as nothing but leave captions like "What your server sees:" pointing at a missing graph. Jake Archibald (5115, 14859, 16859) has interactive demos with `<style>` + `<script>` + form controls. These are inherently non-renderable; the realistic goal is a visible "interactive content — open original" notice.
+
+### AR-19 — MathML
+- ✅ Android renders KaTeX output (`<math><semantics><mrow>…<annotation encoding="application/x-tex">n^2</annotation>`) as `n2n^2`: the visible MathML text *and* the TeX annotation are both emitted. James Sinclair 14591, 14604, 14606. 📖 Web strips tags and shows the same duplication.
+- Direction: drop `<annotation>`, optionally prefer it over the MathML text, render as inline monospace/italic.
+
+---
+
+## D. Content, metadata and list-level issues
+
+### AR-20 — Empty bodies (1,310 articles, 18%)
+- 1,189 empty-string + 121 NULL content. Breakdown: ~1,000 manga chapter feeds (fanfox/mangafox/mangahere — title + link only, no description), but also **real blogs where full content is likely being missed by the fetcher**: Romain Guy (152 empty), Antonio Leiva (119 NULL), Tim Ruffles (29), HeydonWorks (2), Pedal Assist Coding, nathan leclaire.
+- 🔍 What users see: Android falls back to `<p>${excerpt}</p>` which is also empty → blank pane; web renders nothing above the footer URL. A "No preview — Open original" state is missing.
+- 🔍 Investigate separately whether `fetcher.rs` (which uses `entry.content.body` then `entry.summary`) is missing e.g. `content:encoded`/`media:description` for the blog feeds.
+
+### AR-21 — Teaser-only / plain-text bodies
+- **Phoronix:** 1,162 articles that are a single plain-text paragraph (avg 257 chars, always ends with `…`) — the feed only provides a teaser. Legitimate, but the reader shows a very thin page; the "Open original" affordance is the real content path.
+- **Swizec Teller:** 70 articles end in a "Read more" link with a one-line teaser; 12026/12027 (One Man Army) end in `[&#8230;] Source`.
+- **Plain-text with newlines** (Minko Gechev 16266, 16284, 16292, 16294 — 10 articles): ✅ Android preserves single newlines (renders as lines); 📖 web collapses them into one paragraph. Inconsistent between clients.
+
+### AR-22 — Titles
+- **Empty:** 14 empty-string + 1 NULL (Alexander Guz 12, Guillaume Bogard 3). `FeedRepository` maps only `null` → "Untitled" (`title ?: "Untitled"`), so the 14 empty strings render as a blank title. Alexander Guz's items are microblog notes where the body is the content.
+- **HTML entities in titles:** 9 articles / 4 feeds contain `&amp;` etc. (Stark Raving Finkle 11087, 11426, 11444, 11454) which are shown literally as `Tools &amp; Benchmarking` (titles are rendered as text, not HTML).
+- **Template junk:** mrale.ph 16659 `{{ post.title }}` with content `<a href="https://mrale.ph{{ post.url }}">read it here</a>` — upstream bug; relevant only as a "garbage in" test case.
+- **Whitespace:** 7 titles contain double spaces/newlines/tabs (Phoronix 15175, 15581, 11225). Compose preserves double spaces; browsers collapse.
+- **Long:** 3 titles >140 chars (High Scalability "Sponsored Post" lists 11944/11946; Dan Luu 14820) — check truncation/ellipsis in list rows.
+
+### AR-23 — Dates
+- **Year 0001** (`published = -62135596800`, Go/.NET zero date): 15 articles (Guillaume Bogard 13469–13471…, 11512 "About").
+- **1970-01-01:** 21 articles (all Peace Maker chapters, 12949 …).
+- **Future date:** 1 article (Crystal 5110, `2027-07-02`), which pins to the top of any date-sorted list for ~7 months.
+- 🔍 Neither client's date formatting/"relative time" for these values was exercised. `articles.fetched_at` exists and is the natural fallback.
+
+### AR-24 — Title repeated in the body
+- 163 articles / 5 feeds start the body with the same text as the title as `<h1>`/`<h2>`/`<p>`: Marc Brooker 152 (e.g. 1535–1537), the morning paper 8, Rust Blog 13712, Let's Encrypt. The reader already prints the title, so it is shown twice. Direction: de-duplicate when the first block's text equals the title.
+
+### AR-25 — Excerpts and reading time (`stripHtml`)
+- `stripHtml` decodes only `&amp; &lt; &gt; &quot; &#39; &nbsp;`. **1,317 articles** contain other entities (`&rsquo;`, `&hellip;`, `&#8217;`, `&mdash;`, `&apos;` — Design Milk 244, Stark Raving Finkle 322, Let's Encrypt 91) that show up as raw `&rsquo;` in list excerpts. `&apos;` alone: 67 articles (ReLIFE 26, Dan Lew 11).
+- It also strips tags only — it does not drop `<style>`/`<script>` bodies or `<svg>`/`<title>` text: 18 articles *start* with `<style>`/`<script>` (ONGOING DEV 12, V8 3, William Durand 11729), so their excerpt is CSS.
+- `minutesToRead` counts those same CSS/JS words. Articles that are image-only (495 start with `<img>`: Design Milk 310, xkcd 74) get an empty excerpt and "1 min".
+- 🔍 Only the shared KMP util produces excerpts (`FeedRepository.kt:50-51`), so a fix there covers both clients.
+
+### AR-26 — Mojibake
+- 6 articles / 2 feeds contain `â€™`, `Ã©` etc. in the body (Stark Raving Finkle 11363, 11366, 11402; Android Developers Backstage 13225). Double-decoded upstream. Probably unfixable server-side without a heuristic re-decode; included so it is not mistaken for a renderer bug.
+
+### AR-27 — Boilerplate in bodies
+- Feedburner/share-button footers: Android Developers Backstage 152, AddToAny `a2a_` buttons in *Please Listen to Me* (10; 11063…). Twitter share button markup in HeydonWorks 14498 (inside a CDATA remnant).
+- **Direction (optional):** a small server- or client-side stripper for known footers; low priority.
+
+### AR-28 — Empty paragraphs and `<br>` runs
+- 137 articles contain ≥3 empty paragraphs (`<p></p>`, `<p>&nbsp;</p>`, `<p><br></p>`; Metadata 44, Android Developers' Blog 32). 86 articles contain runs of ≥3 `<br>` (À la fortune du mot 28, Tu mourras moins bête 21, Coeur de Sylva 15).
+- ✅ Android: `<p>a</p><br><br><br><br><p>b</p>` → `a` + **six** blank lines + `b`; `<p>&nbsp;</p>` becomes a visible blank paragraph.
+- Direction: collapse ≥2 consecutive blank lines to one paragraph gap.
+
+### AR-29 — Android inline sizes ignore the reading font-size preference
+- 📖 `h2`=18 sp, `h3`=16 sp, `pre/code/kbd`=14 sp are hard-coded in `htmlToContentSegments`, whereas the body size is user-set between 14 and 24 sp. At body sizes ≥ 18 sp a section heading is *smaller than the paragraph it introduces*, and code is smaller than body text. Direction: express sizes as multipliers of the current body size.
+
+### AR-30 — Web sanitizer: `>` inside a quoted attribute
+- 📖 The tag regex is `<([a-zA-Z][a-zA-Z0-9]*)([^>]*)>`, so a `>` inside an attribute value ends the tag early and the rest of the attribute leaks as visible body text. Prod: 405 tags / 6 articles / 2 feeds — Ben Lesh's TypeScript posts (14585–14589, `<data-lsp lsp="(method) Array&lt;User>.forEach(callbackfn: …">` — the tooltip signature appears in the text) and Dan Luu 6119 (`<abbr title="…">`).
+- Also (📖 by reading): the whole sanitizer is regex-based and not an HTML parser — unbalanced `<script>` without a close tag strips the rest of the document (not present in this data: scripts/iframes/styles are balanced in all articles), `<scriptfoo>`-style prefixes match, etc. A fuzz/regression corpus drawn from `prod.db` would catch these.
+
+### AR-31 — See AR-21 (plain-text newlines).
+
+### AR-32 — Wide/long content
+- **Very long unbroken tokens (>80 chars):** 28 articles (rulers of `------` in Coeur de Sylva 2622, `.addVertexData…` and jar names with `&nbsp;`). 🔍 Android wraps anywhere; the web reader body has no `overflow-wrap` rule, so a long token can overflow the column.
+- **Wide `<pre>`:** 89 articles with a code line >120 chars. Web scrolls horizontally; 🔍 Android wraps (no scroll container).
+- **Wide images:** `width="…"` attributes >800 px in 276 articles — the web sanitizer drops width/height and forces `max-width:100%`, Android fills the column; no problem expected, listed so layout tests include a very wide image and a very narrow one (Fold 8 cover display is ~475 dp wide).
+
+### AR-33 — Huge articles
+- 135 articles are >100 KB, 5 are >300 KB. Largest: 6119 Dan Luu (2.7 MB, many `<iframe srcdoc>` widgets), 16859 Jake Archibald "JPEG XL vs AVIF" (935 KB, interactive comparison), 11769 V8 Liftoff (825 KB, base64 SVG data URIs), 14757 Dan Luu "Fsyncgate" (568 KB).
+- 🔍 Android builds a single `AnnotatedString` per text run and one `Text` composable for it (a 500 KB article is thousands of paragraphs in one `Text`); parsing happens inside `remember` during composition. 🔍 Web runs several regex passes plus `lowercase()` copies over the whole string on the main thread. **Both need to be measured on CI** (see feedback: local box is loaded) with these four IDs as fixtures.
+
+---
+
+## Checked and *not* found in this data set
+
+So we know what is *not* a current problem (but would be handled badly if it appeared):
+- `<audio>` elements: 0 (podcast players come in as iframes — AR-17). Enclosures/media attachments aren't stored at all (`articles` has no enclosure/thumbnail column), so podcast and YouTube-channel feeds can only ever show what is in `content`.
+- Lazy-load images with `data-src` and empty `src`: 0.
+- RTL text or `dir="rtl"`: 0. Heavy CJK content: 0 (manga feed titles are romanized).
+- Unbalanced `<script>`/`<iframe>`/`<style>`: 0.
+- `U+FFFD` replacement characters: 0.
+- Double-escaped HTML as *prose* (`&lt;p&gt;` rendered as text): 1 (igvita 11580); the 56 other hits are legitimate code samples.
+- `javascript:`/`data:text/html` URLs: not searched here (security tests already exist in `ReaderPaneSanitizerTest`).
+
+## Related, but not rendering (noticed in passing)
+
+- **Duplicate chapters:** 451 (feed, title) groups have >1 article (461 extra rows), e.g. fanfox "The New Gate Ch.127" exists as both `http://` and `https://` links (ids 17023, 17208) because the GUID follows the URL scheme. Looks like a dedup problem in `add_article`, not a reader problem.
+- **Dead feeds named `[DELETE] …`** are still subscribed (feed 175).
+- `prod.db-shm` / `prod.db-wal` appeared in the repo root when the DB was first opened with the `sqlite3` CLI. They are untracked SQLite sidecar files; keep `prod.db*` out of commits.
+
+## How to extend this list
+
+- Add a new `AR-NN` heading under the right section and a row in the summary table.
+- Give: what's wrong, which client(s), prod count + 2–3 article IDs, confidence marker, optional direction.
+- Query helper used for the counts: all scans were read-only regexes over `articles.content` joined to `feeds`; to re-run an ad-hoc check open the DB read-only (`sqlite3 'file:prod.db?mode=ro' …` or Python `sqlite3.connect('file:prod.db?mode=ro', uri=True)`), which avoids creating the `-wal`/`-shm` files.
