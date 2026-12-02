@@ -19,6 +19,66 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 - **Counts** are "articles / feeds" in this snapshot and come from regex scans of the stored HTML, so treat them as ±a few percent. Article IDs are `articles.id` in `prod.db`.
 - Perf measurements (case AR-33) must be taken on CI, not on the shared local box.
 
+## Implementation progress tracker
+
+**Started:** 2026-12-02 15:59 PST. **Branch:** `docs/article-rendering-cases` (all work stays on this branch).
+
+**Protocol (read this first if resuming after an interruption):**
+- One category at a time, strictly sequential: A → B → C → D. One subagent per category does the work; when it finishes, a code review runs on the category's commits and review fixes land as extra commits (`fix(reader): … (review of category X)`).
+- One commit per AR item, message prefix `fix(reader): AR-NN …`. The commit that implements an AR item also flips its status below (same commit), so `git log` and this table never disagree.
+- Every commit needs a named, re-runnable test (see CLAUDE.md "Testing requirement"). Visual-only parts are flagged as manual verification.
+- Status values: `todo` · `in progress` · `done <short-sha>` · `deferred (reason)` · `wont-fix (reason)`.
+- Category status: `todo` · `in progress` · `implemented` · `reviewed`.
+
+**Deferred by decision (owner, 2026-12-02):** AR-18, AR-20, AR-26, AR-27 and the "Related, but not rendering" notes are not worked on; AR-33 needs CI measurements, so it is deferred to a CI session. AR-31 is folded into AR-21.
+
+| Category | Items | Status |
+|---|---|---|
+| A. Block structure | AR-01 … AR-07 | todo |
+| B. Inline formatting and links | AR-08 … AR-11, AR-14 | todo |
+| C. Images and media | AR-12, 13, 15, 16, 17, 19 | todo |
+| D. Content, metadata, list-level | AR-21 … AR-25, 28 … 32 | todo |
+
+| ID | Status | Notes |
+|---|---|---|
+| AR-01 | todo | |
+| AR-02 | todo | |
+| AR-03 | todo | |
+| AR-04 | todo | |
+| AR-05 | todo | |
+| AR-06 | todo | |
+| AR-07 | todo | |
+| AR-08 | todo | |
+| AR-09 | todo | |
+| AR-10 | todo | |
+| AR-11 | todo | |
+| AR-14 | todo | |
+| AR-12 | todo | |
+| AR-13 | todo | |
+| AR-15 | todo | |
+| AR-16 | todo | |
+| AR-17 | todo | |
+| AR-18 | deferred (cannot be rendered; owner decision) | |
+| AR-19 | todo | |
+| AR-20 | deferred (fetcher investigation; owner decision) | |
+| AR-21 | todo | includes AR-31 |
+| AR-22 | todo | |
+| AR-23 | todo | |
+| AR-24 | todo | |
+| AR-25 | todo | |
+| AR-26 | deferred (upstream mojibake; owner decision) | |
+| AR-27 | deferred (low priority; owner decision) | |
+| AR-28 | todo | |
+| AR-29 | todo | |
+| AR-30 | todo | |
+| AR-31 | todo | folded into AR-21 |
+| AR-32 | todo | |
+| AR-33 | deferred (needs CI measurement) | |
+
+**Review log** (one line per category review: date, findings count, fix commits):
+
+- _(none yet)_
+
 ## Summary table
 
 | ID | Case | Android | Web | Articles (feeds) |
