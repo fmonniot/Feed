@@ -218,10 +218,16 @@ private sealed class OpenSpan {
 }
 
 /**
- * `<h1>` size, relative (`em`) to the reader's body font size so it follows the user's
- * font-size preference. (`<h2>`/`<h3>` still use fixed `sp` values: AR-29.)
+ * Heading and code sizes, relative (`em`) to the reader's body font size so they follow the user's
+ * font-size preference (AR-02, AR-29): a fixed `sp` size stopped being larger than the paragraph it
+ * introduces once the user picked a big body size. `h4`-`h6` keep the body size.
  */
 private val H1_FONT_SIZE = 1.35.em
+private val H2_FONT_SIZE = 1.2.em
+private val H3_FONT_SIZE = 1.1.em
+
+/** `<pre>`, `<code>`, `<samp>`, `<kbd>`: monospace, a little smaller than the body text. */
+private val CODE_FONT_SIZE = 0.9.em
 
 /** `<sup>`/`<sub>` size relative to the surrounding text (AR-08). */
 private val SCRIPT_FONT_SIZE = 0.75.em
@@ -486,6 +492,9 @@ private fun convertHtml(
         else -> null
     }
 
+    /** Open `<pre>` / `<code>` scopes: the code size is applied by the outermost one only. */
+    var codeDepth = 0
+
     /** True right after a list marker: the item's first block must continue the marker's line. */
     var atItemStart = false
 
@@ -644,6 +653,18 @@ private fun convertHtml(
         block()
         openSpans.removeLast()
         builder.pop()
+    }
+
+    /**
+     * Monospace text at [CODE_FONT_SIZE]. The size is relative to the enclosing text, so it is applied once:
+     * `<pre><code>` must not shrink twice.
+     */
+    fun withCodeScope(block: () -> Unit) {
+        val style = if (codeDepth == 0) SpanStyle(fontFamily = FontFamily.Monospace, fontSize = CODE_FONT_SIZE)
+        else SpanStyle(fontFamily = FontFamily.Monospace)
+        codeDepth++
+        withStyleScope(style, block)
+        codeDepth--
     }
 
     /** A decorating scope (`<u>`, `<del>`): [style] gets the combined decoration of every open decorating scope. */
@@ -807,8 +828,8 @@ private fun convertHtml(
                     ensureBreak(1)
                 }
                 "h1" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = H1_FONT_SIZE)) { node.childNodes().forEach { appendNode(it) } }
-                "h2" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)) { node.childNodes().forEach { appendNode(it) } }
-                "h3" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { node.childNodes().forEach { appendNode(it) } }
+                "h2" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = H2_FONT_SIZE)) { node.childNodes().forEach { appendNode(it) } }
+                "h3" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = H3_FONT_SIZE)) { node.childNodes().forEach { appendNode(it) } }
                 // Minor headings (AR-02): semi-bold at body size, so they stay in step with the
                 // user's font-size preference instead of shrinking below the text they introduce.
                 "h4", "h5", "h6" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold)) { node.childNodes().forEach { appendNode(it) } }
@@ -873,7 +894,7 @@ private fun convertHtml(
                 // content as raw data rather than text nodes, so it needs the DataNode case below.
                 "pre", "xmp" -> {
                     startBlock(2)
-                    withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
+                    withCodeScope {
                         // Preserve whitespace: use wholeText for text nodes inside <pre>
                         val inlineTags = setOf("code", "samp", "kbd", "span", "a", "strong", "em", "b", "i", "mark", "small", "sub", "sup")
                         fun appendPreNode(n: Node) {
@@ -898,7 +919,7 @@ private fun convertHtml(
                     ensureBreak(2)
                 }
                 "code", "samp", "kbd" -> {
-                    withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
+                    withCodeScope {
                         node.childNodes().forEach { appendNode(it) }
                     }
                 }
