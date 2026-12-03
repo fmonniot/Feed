@@ -173,6 +173,8 @@ private fun rewriteTags(html: String): String {
         when {
             tag !in ALLOWED_TAGS -> ""
             preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else ""
+            // A table inside code keeps its cells apart: a tab after each cell.
+            preDepth > 0 && (tag == "td" || tag == "th") -> if (closing) "\t" else ""
             preDepth > 0 && tag in TABLE_TAGS -> ""
             // <center> is deprecated markup for a centred block: keep the effect, drop the tag.
             tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\">"

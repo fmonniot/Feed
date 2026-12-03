@@ -165,7 +165,7 @@ class ReaderPaneBlockStructureTest {
 
     @Test
     fun ar04_tableTagsInsidePreAreFlattened() {
-        assertEquals("<pre>a\n</pre>", sanitizeHtml("<pre><table><tr><td>a</td></tr></table></pre>"))
+        assertEquals("<pre>a\t\n</pre>", sanitizeHtml("<pre><table><tr><td>a</td></tr></table></pre>"))
     }
 
     // -------------------------------------------------------------------------
@@ -283,5 +283,13 @@ class ReaderPaneBlockStructureTest {
     @Test
     fun review_scriptStrippingAfterALengthChangingLowercaseCharacter() {
         assertEquals("İstanbul <p>ok</p>", sanitizeHtml("İstanbul <script>alert(1)</script><p>ok</p>"))
+    }
+
+    @Test
+    fun review_cellsOfATableInsidePreAreSeparated() {
+        assertEquals(
+            "<pre>a\tb\t\nc\td\t\n</pre>",
+            sanitizeHtml("<pre><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><th>d</th></tr></table></pre>"),
+        )
     }
 }
