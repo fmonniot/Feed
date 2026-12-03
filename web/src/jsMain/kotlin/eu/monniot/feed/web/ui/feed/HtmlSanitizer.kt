@@ -84,7 +84,7 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
  * Replaces the placeholders [replaceEmbeds] left with their link rows. Only placeholders in *text*
  * between tags are replaced; one that ended up inside a tag (in an attribute value) is deleted, so a
  * row's markup can never be spliced into an attribute (review of AR-17). The scan reuses
- * [TAG_PATTERN] on the already rewritten output, where every attribute value is escaped and so cannot
+ * [scanTags] on the already rewritten output, where every attribute value is escaped and so cannot
  * contain `>`.
  *
  * A row inside an open `<a>` would nest an anchor in an anchor, and the HTML parser then splits the
@@ -111,12 +111,12 @@ private fun substituteEmbedRows(html: String, embeds: List<EmbedLink>, marker: S
         out.append(segment, last, segment.length)
     }
     var last = 0
-    for (tag in TAG_PATTERN.findAll(html)) {
+    for (tag in scanTags(html)) {
         text(html.substring(last, tag.range.first))
         out.append(markerPattern.replace(tag.value, ""))
         last = tag.range.last + 1
-        if (tag.groupValues[2].equals("a", ignoreCase = true)) {
-            openAnchor = if (tag.groupValues[1] == "/") null else tag.value
+        if (tag.name == "a") {
+            openAnchor = if (tag.closing) null else tag.value
         }
     }
     text(html.substring(last))
@@ -125,37 +125,28 @@ private fun substituteEmbedRows(html: String, embeds: List<EmbedLink>, marker: S
 
 private val EMBED_TAGS = listOf("iframe", "video", "object")
 
-/** Index of the next `<[tag]` in [lower] at or after [from] that really opens that tag (not `<iframes`), or -1. */
-private fun findOpenTag(lower: String, tag: String, from: Int): Int {
-    var i = lower.indexOf("<$tag", from)
-    while (i >= 0) {
-        val after = lower.getOrNull(i + 1 + tag.length)
-        if (after == null || after == '>' || after == '/' || after.isWhitespace()) return i
-        i = lower.indexOf("<$tag", i + 1)
-    }
-    return -1
-}
+/** True when [lower] has a `<[tag]` at [at] that really opens that tag (not `<iframes`, `<scriptfoo`). */
+private fun isOpenTagAt(lower: String, at: Int, tag: String): Boolean =
+    lower.startsWith("<$tag", at) &&
+        lower.getOrNull(at + 1 + tag.length).let { it == null || it == '>' || it == '/' || it.isWhitespace() }
 
 /** The embed tag name opening at [at] in [lower] (`<iframe `, `<video>`), or null. */
-private fun embedTagAt(lower: String, at: Int): String? =
-    EMBED_TAGS.firstOrNull { tag ->
-        lower.startsWith("<$tag", at) &&
-            lower.getOrNull(at + 1 + tag.length).let { it == null || it == '>' || it == '/' || it.isWhitespace() }
-    }
+private fun embedTagAt(lower: String, at: Int): String? = EMBED_TAGS.firstOrNull { isOpenTagAt(lower, at, it) }
 
 /**
- * The next embed tag at or after [from] that is real markup: tags are skipped whole with a
- * quote-aware scan, so an `<iframe` inside another tag's attribute value
- * (`<img alt="<iframe …>">`) is not an embed (review of AR-17). Returns `(-1, "")` when there is none.
+ * The next tag at or after [from] that [match] accepts (it returns the tag name for a `<` index, or
+ * null) and that is real markup: tags are skipped whole with a quote-aware scan, so an `<iframe` or
+ * `<script` inside another tag's attribute value (`<img alt="<iframe …>">`) is not found (review of
+ * AR-17). Returns `(-1, "")` when there is none.
  */
-private fun nextEmbedOutsideTags(html: String, lower: String, from: Int): Pair<Int, String> {
+private fun nextTagOutsideTags(html: String, from: Int, match: (Int) -> String?): Pair<Int, String> {
     var p = from
     while (true) {
         val lt = html.indexOf('<', p)
         if (lt < 0) return -1 to ""
-        embedTagAt(lower, lt)?.let { return lt to it }
-        if (html.getOrNull(lt + 1)?.isLetter() == true) {
-            val end = findTagEnd(html, lt)
+        match(lt)?.let { return lt to it }
+        if (html.getOrNull(lt + 1)?.isAsciiLetter() == true) {
+            val end = tagEndOrFallback(html, lt)
             if (end < 0) return -1 to ""
             p = end + 1
         } else {
@@ -163,6 +154,11 @@ private fun nextEmbedOutsideTags(html: String, lower: String, from: Int): Pair<I
         }
     }
 }
+
+private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
+
+private fun nextEmbedOutsideTags(html: String, lower: String, from: Int): Pair<Int, String> =
+    nextTagOutsideTags(html, from) { embedTagAt(lower, it) }
 
 /**
  * Index of the `>` that ends the tag opening at [start], ignoring `>` inside quoted attribute values
@@ -188,14 +184,72 @@ private fun findTagEnd(html: String, start: Int): Int {
     return -1
 }
 
+/**
+ * [findTagEnd], or, when a quote never closes (`<p class="a>text`), the first `>` after [start]: a
+ * stray quote must not swallow the rest of the article. -1 when there is no `>` at all.
+ */
+private fun tagEndOrFallback(html: String, start: Int): Int {
+    val end = findTagEnd(html, start)
+    return if (end >= 0) end else html.indexOf('>', start)
+}
+
+/**
+ * A tag found by [scanTags]. [attrs] is everything between the tag name and the closing `>`; [value]
+ * the whole tag. [terminated] is false for a tag that never ends (the document stops inside it), whose
+ * range runs to the end of the document.
+ */
+private class TagMatch(
+    val range: IntRange,
+    val closing: Boolean,
+    val name: String,
+    val attrs: String,
+    val value: String,
+    val terminated: Boolean = true,
+)
+
+/**
+ * Every tag of [html], in order, found with a quote-aware scan (AR-30): a `>` inside a quoted
+ * attribute value (`<abbr title="a > b">`, `<data-lsp lsp="Array&lt;User>.forEach(…">`) does not end
+ * the tag, and the tag name runs to the first whitespace, `/` or `>` (so `<scriptfoo>` and `<b-x>` are
+ * not `<script>` and `<b>`). Only a tag that never ends is returned unterminated, and only when
+ * [includeUnterminated] is set.
+ */
+private fun scanTags(html: String, includeUnterminated: Boolean = false): List<TagMatch> {
+    val out = ArrayList<TagMatch>()
+    var i = 0
+    while (true) {
+        val lt = html.indexOf('<', i)
+        if (lt < 0) break
+        val closing = html.getOrNull(lt + 1) == '/'
+        val nameStart = lt + 1 + (if (closing) 1 else 0)
+        if (html.getOrNull(nameStart)?.isAsciiLetter() != true) {
+            i = lt + 1
+            continue
+        }
+        var nameEnd = nameStart
+        while (nameEnd < html.length && !html[nameEnd].isWhitespace() && html[nameEnd] != '/' && html[nameEnd] != '>') nameEnd++
+        val end = tagEndOrFallback(html, lt)
+        if (end < 0) {
+            if (includeUnterminated) {
+                out += TagMatch(lt until html.length, closing, "", "", html.substring(lt), terminated = false)
+            }
+            break
+        }
+        out += TagMatch(
+            lt..end, closing, asciiLowercase(html.substring(nameStart, nameEnd)),
+            html.substring(nameEnd, end), html.substring(lt, end + 1),
+        )
+        i = end + 1
+    }
+    return out
+}
+
 /** A URL attribute of an embed as an absolute URL: entity-decoded, relative ones resolved against [baseUrl]. */
 private fun embedUrl(raw: String?, baseUrl: String?): String {
     val url = normalizeUrlForCheck(decodeHtmlEntities(raw ?: ""))
     if (url.isEmpty() || url.startsWith("//") || hasScheme(url.lowercase())) return url
     return resolveRelativeHref(url, baseUrl)
 }
-
-private val SOURCE_TAG = Regex("<source(?=[\\s/>])([^>]*)>", RegexOption.IGNORE_CASE)
 
 /**
  * Replaces each `<iframe>`, `<video>` and `<object data>` with `[marker]<n>_` and records the link row for it in
@@ -238,8 +292,8 @@ private fun replaceEmbeds(html: String, baseUrl: String?, rows: MutableList<Embe
                 else embedLink(src, attr("title"))
             }
             tag == "video" -> {
-                val sourceSrc = SOURCE_TAG.findAll(inner).firstNotNullOfOrNull { m ->
-                    parseAttributes(m.groupValues[1]).firstOrNull { it.first == "src" }?.second?.takeIf { it.isNotBlank() }
+                val sourceSrc = scanTags(inner).filter { !it.closing && it.name == "source" }.firstNotNullOfOrNull { m ->
+                    parseAttributes(m.attrs).firstOrNull { it.first == "src" }?.second?.takeIf { it.isNotBlank() }
                 }
                 val src = embedUrl(attr("src")?.takeIf { it.isNotBlank() } ?: sourceSrc, baseUrl)
                 embedLink(src, attr("title"), EmbedKind.VIDEO, embedUrl(attr("poster"), baseUrl).ifEmpty { null })
@@ -315,39 +369,42 @@ private fun convertXmpToPre(html: String): String {
 }
 
 /**
- * Removes a tag and all its content (including nested content).
+ * Removes every `<[tagName]>…</[tagName]>` with its content, found outside other tags' attribute
+ * values and ending at a real closing tag (`</script>`, `</script >`): `<scriptfoo>` is not a script,
+ * and an `<img alt="<script>">` is not either (AR-30). An opening tag nothing closes strips to the end
+ * of the document, as a browser would swallow it into the script.
  *
  * Uses a simple linear scan rather than regex with DOT_MATCHES_ALL (which
  * is not supported by the Kotlin/JS regex engine).
  */
 private fun stripTagWithContent(html: String, tagName: String): String {
+    val lower = asciiLowercase(html)
+    if (!lower.contains("<$tagName")) return html
     val result = StringBuilder()
     var i = 0
-    val lowerHtml = asciiLowercase(html)
-    val openTag = "<$tagName"
-    val closeTag = "</$tagName>"
-
     while (i < html.length) {
-        // Find next opening tag (case-insensitive)
-        val openIdx = lowerHtml.indexOf(openTag, i)
-        if (openIdx == -1) {
-            // No more occurrences — append rest and stop
+        val (openIdx, _) = nextTagOutsideTags(html, i) { at -> tagName.takeIf { isOpenTagAt(lower, at, tagName) } }
+        if (openIdx < 0) {
             result.append(html, i, html.length)
             break
         }
-        // Append everything before the opening tag
         result.append(html, i, openIdx)
-        // Find the corresponding closing tag
-        val closeIdx = lowerHtml.indexOf(closeTag, openIdx)
-        if (closeIdx == -1) {
-            // No closing tag found — strip to end of string
-            break
-        }
-        // Skip past the closing tag
-        i = closeIdx + closeTag.length
+        val closeIdx = findClosingTag(lower, tagName, openIdx + 1)
+        if (closeIdx < 0) break // no closing tag: strip to the end
+        i = html.indexOf('>', closeIdx).let { if (it < 0) html.length else it + 1 }
     }
-
     return result.toString()
+}
+
+/** Index of the next `</[tag]` in [lower] at or after [from] that is a real closing tag (not `</scriptfoo`), or -1. */
+private fun findClosingTag(lower: String, tag: String, from: Int): Int {
+    var i = lower.indexOf("</$tag", from)
+    while (i >= 0) {
+        val after = lower.getOrNull(i + 2 + tag.length)
+        if (after == null || after == '>' || after == '/' || after.isWhitespace()) return i
+        i = lower.indexOf("</$tag", i + 1)
+    }
+    return -1
 }
 
 /**
@@ -361,15 +418,15 @@ private fun stripElementWithContent(html: String, tag: String): String {
     val out = StringBuilder()
     var i = 0
     while (i < html.length) {
-        val open = findOpenTag(lower, tag, i)
+        val (open, _) = nextTagOutsideTags(html, i) { at -> tag.takeIf { isOpenTagAt(lower, at, tag) } }
         if (open < 0) {
             out.append(html, i, html.length)
             break
         }
         out.append(html, i, open)
-        val tagEnd = findTagEnd(html, open)
+        val tagEnd = tagEndOrFallback(html, open)
         if (tagEnd < 0) break
-        val close = lower.indexOf("</$tag", tagEnd + 1)
+        val close = findClosingTag(lower, tag, tagEnd + 1)
         val closeEnd = if (close < 0) -1 else html.indexOf('>', close)
         i = if (closeEnd < 0) tagEnd + 1 else closeEnd + 1
     }
@@ -468,36 +525,47 @@ private val ALLOWED_TAGS = setOf(
 private fun rewriteTags(html: String, ctx: SanitizeContext): String {
     var preDepth = 0
     val mathStack = ArrayDeque<MathFrame>()
-    return TAG_PATTERN.replace(html) { match ->
-        val closing = match.groupValues[1] == "/"
-        val tag = match.groupValues[2].lowercase()
-        val attrs = match.groupValues[3]
+    val out = StringBuilder()
+    var last = 0
+    for (match in scanTags(html, includeUnterminated = true)) {
+        out.append(html, last, match.range.first)
+        last = match.range.last + 1
+        // A tag the document ends inside of is dropped: browsers drop it too, and left as text a later
+        // `>` (an appended embed row) could close it.
+        if (!match.terminated) continue
+        val closing = match.closing
+        val tag = match.name
+        val attrs = match.attrs
 
         if (tag == "pre") {
             preDepth = if (closing) maxOf(0, preDepth - 1) else preDepth + 1
         }
 
-        when {
-            tag in MATH_TAGS -> rewriteMathTag(tag, closing, attrs, mathStack)
-            // A dropped tag that an in-page link points at (`<span id="fn1">`) leaves an empty
-            // anchor behind, so the link still has somewhere to scroll to (AR-09).
-            tag !in ALLOWED_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
-            // Tags flattened inside code still leave an anchor behind when they are a link target.
-            preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else anchorMarker(attrs, ctx)
-            // A table inside code keeps its cells apart: a tab after each cell.
-            preDepth > 0 && (tag == "td" || tag == "th") -> if (closing) "\t" else anchorMarker(attrs, ctx)
-            preDepth > 0 && tag in TABLE_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
-            // <center> is deprecated markup for a centred block: keep the effect, drop the tag.
-            tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\"${idAttr(tag, attrs, ctx)}>"
-            tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table${idAttr(tag, attrs, ctx)}>"
-            tag == "img" && !closing -> sanitizeImg(attrs, ctx)
-            closing -> "</$tag>"
-            else -> {
-                val cleanedAttrs = buildAllowedAttributes(tag, attrs, ctx)
-                if (cleanedAttrs.isEmpty()) "<$tag>" else "<$tag $cleanedAttrs>"
-            }
-        }
+        out.append(
+            when {
+                tag in MATH_TAGS -> rewriteMathTag(tag, closing, attrs, mathStack)
+                // A dropped tag that an in-page link points at (`<span id="fn1">`) leaves an empty
+                // anchor behind, so the link still has somewhere to scroll to (AR-09).
+                tag !in ALLOWED_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
+                // Tags flattened inside code still leave an anchor behind when they are a link target.
+                preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else anchorMarker(attrs, ctx)
+                // A table inside code keeps its cells apart: a tab after each cell.
+                preDepth > 0 && (tag == "td" || tag == "th") -> if (closing) "\t" else anchorMarker(attrs, ctx)
+                preDepth > 0 && tag in TABLE_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
+                // <center> is deprecated markup for a centred block: keep the effect, drop the tag.
+                tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\"${idAttr(tag, attrs, ctx)}>"
+                tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table${idAttr(tag, attrs, ctx)}>"
+                tag == "img" && !closing -> sanitizeImg(attrs, ctx)
+                closing -> "</$tag>"
+                else -> {
+                    val cleanedAttrs = buildAllowedAttributes(tag, attrs, ctx)
+                    if (cleanedAttrs.isEmpty()) "<$tag>" else "<$tag $cleanedAttrs>"
+                }
+            },
+        )
     }
+    out.append(html, last, html.length)
+    return out.toString()
 }
 
 /** Returns only the safe attributes for a given tag */
@@ -526,15 +594,13 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
         "ol" -> {
             // Numbering attributes (AR-03): only values that cannot carry markup.
             extractAttr(rawAttrs, "start")?.trim()?.toIntOrNull()?.let { parts += "start=\"$it\"" }
-            if (Regex("""(?:^|\s)reversed(?:\s|=|$)""", RegexOption.IGNORE_CASE).containsMatchIn(rawAttrs)) {
-                parts += "reversed"
-            }
+            if (parseAttributes(rawAttrs).any { it.first == "reversed" }) parts += "reversed"
             extractAttr(rawAttrs, "type")?.trim()?.takeIf { it in setOf("1", "a", "A", "i", "I") }
                 ?.let { parts += "type=\"$it\"" }
         }
         "details" -> {
             // Expanded by default when the author said so; the reader can still toggle it.
-            if (Regex("""(?:^|\s)open(?:\s|=|$)""", RegexOption.IGNORE_CASE).containsMatchIn(rawAttrs)) parts += "open"
+            if (parseAttributes(rawAttrs).any { it.first == "open" }) parts += "open"
         }
         "th", "td" -> {
             extractAttr(rawAttrs, "colspan")?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
@@ -694,14 +760,14 @@ private fun stripComments(html: String): String {
  */
 private fun stripHiddenElements(html: String): String {
     if (!HIDDEN_HINT.containsMatchIn(html)) return html
-    val matches = TAG_PATTERN.findAll(html).toList()
+    val matches = scanTags(html)
     val out = StringBuilder()
     var copied = 0
     var mi = 0
     while (mi < matches.size) {
         val m = matches[mi]
-        val tag = m.groupValues[2].lowercase()
-        if (m.groupValues[1] == "/" || !isHiddenElement(m.groupValues[3])) {
+        val tag = m.name
+        if (m.closing || !isHiddenElement(m.attrs)) {
             mi++
             continue
         }
@@ -716,10 +782,10 @@ private fun stripHiddenElements(html: String): String {
             end = matches.getOrNull(mi + 1)?.range?.first ?: html.length
             while (j < matches.size) {
                 val c = matches[j]
-                val name = c.groupValues[2].lowercase()
+                val name = c.name
                 j++
                 if (name in VOID_TAGS) continue
-                if (c.groupValues[1] != "/") {
+                if (!c.closing) {
                     if (depth == 0 && endedBy != null && name in endedBy) {
                         end = c.range.first // the next sibling starts: the hidden element ended implicitly
                         break
@@ -800,10 +866,10 @@ private fun anchorMarker(rawAttrs: String, ctx: SanitizeContext): String {
 private fun collectAnchorTargets(html: String): Set<String> {
     val existing = HashSet<String>()
     val linked = HashSet<String>()
-    for (match in TAG_PATTERN.findAll(html)) {
-        if (match.groupValues[1] == "/") continue
-        val tag = match.groupValues[2].lowercase()
-        val attrs = parseAttributes(match.groupValues[3])
+    for (match in scanTags(html)) {
+        if (match.closing) continue
+        val tag = match.name
+        val attrs = parseAttributes(match.attrs)
         for ((name, value) in attrs) {
             val v = value.trim()
             if (name == "id" || (name == "name" && tag == "a")) {
@@ -815,8 +881,6 @@ private fun collectAnchorTargets(html: String): Set<String> {
     }
     return existing intersect linked
 }
-
-private val TAG_PATTERN = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>")
 
 /**
  * Quote-aware attribute parser: `(lowercased name, raw value)` in source order. Unlike
@@ -988,18 +1052,9 @@ private fun hasScheme(lower: String): Boolean {
     return lower.substring(0, colonIdx).all { it.isLetter() || it.isDigit() || it == '+' || it == '-' || it == '.' }
 }
 
-/** Extracts a quoted or unquoted attribute value by name (case-insensitive) */
-private fun extractAttr(attrs: String, name: String): String? {
-    // Match name="value", name='value', or name=value
-    val pattern = Regex(
-        """${Regex.escape(name)}\s*=\s*(?:"([^"]*?)"|'([^']*?)'|([^\s>]+))""",
-        RegexOption.IGNORE_CASE
-    )
-    val match = pattern.find(attrs) ?: return null
-    return match.groupValues[1].ifBlank { null }
-        ?: match.groupValues[2].ifBlank { null }
-        ?: match.groupValues[3].ifBlank { null }
-}
+/** The value of the attribute [name] (exact name, case-insensitive), or null when absent or blank. */
+private fun extractAttr(attrs: String, name: String): String? =
+    parseAttributes(attrs).firstOrNull { it.first == name.lowercase() }?.second?.ifBlank { null }
 
 private fun escapeText(value: String): String =
     value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
