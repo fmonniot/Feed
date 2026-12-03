@@ -755,6 +755,15 @@ private fun convertHtml(
                     appendText("\u221A")
                     node.childNodes().forEach { appendNode(it) }
                 }
+                // A matrix: cells of a row are separated by a space, rows by a line break.
+                "mtable" -> node.children().forEachIndexed { index, row ->
+                    if (index > 0) appendText("\n")
+                    appendNode(row)
+                }
+                "mtr" -> node.children().forEachIndexed { index, cell ->
+                    if (index > 0) appendText(" ")
+                    appendNode(cell)
+                }
                 "mi" -> {
                     // A single-letter identifier is a variable: italic, as in typeset maths.
                     if (node.text().trim().length == 1) {

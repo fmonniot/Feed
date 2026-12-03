@@ -392,7 +392,8 @@ private class MathFrame(val name: String, val wrapper: String?, var children: In
 
 /**
  * What a MathML tag becomes (AR-19): the second child of `msup` / `msub` is wrapped in `sup` / `sub`
- * (`msubsup`: sub then sup), the second child of `mfrac` is preceded by a slash, `msqrt` by `√`.
+ * (`msubsup`: sub then sup), the second child of `mfrac` is preceded by a slash, `msqrt` by `√`, and
+ * the cells of a matrix are separated by spaces and its rows by line breaks.
  * [stack] holds the open MathML elements; the tag itself is never emitted.
  */
 private fun rewriteMathTag(tag: String, closing: Boolean, attrs: String, stack: ArrayDeque<MathFrame>): String {
@@ -412,7 +413,11 @@ private fun rewriteMathTag(tag: String, closing: Boolean, attrs: String, stack: 
         "msubsup" -> when (index) { 1 -> "sub"; 2 -> "sup"; else -> null }
         else -> null
     }
-    val prefix = (if (parent?.name == "mfrac" && index == 1) "/" else "") + (if (tag == "msqrt") "\u221A" else "")
+    val prefix = (if (parent?.name == "mfrac" && index == 1) "/" else "") +
+        (if (tag == "msqrt") "\u221A" else "") +
+        // A matrix: cells of a row are separated by a space, rows by a line break (review of AR-19).
+        (if (tag == "mtd" && index > 0) " " else "") +
+        (if (tag == "mtr" && index > 0) "<br>" else "")
     if (!attrs.trimEnd().endsWith("/")) stack.addLast(MathFrame(tag, wrapper)) // `<mspace/>` has no content or end tag
     else return (if (wrapper != null) "<$wrapper></$wrapper>" else "") + prefix
     return (if (wrapper != null) "<$wrapper>" else "") + prefix

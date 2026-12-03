@@ -594,4 +594,11 @@ class ReaderPaneMediaTest {
             dom("""<img src="https://e.com/a.png" title="a &amp; b">""").querySelector("[data-image-caption]")?.textContent,
         )
     }
+
+    @Test
+    fun review_aMatrixKeepsItsCellsAndRowsApart() {
+        // Same input as Android's test: cells split by a space, rows by a line break (`\n` on Android, `<br>` here).
+        val html = """<math><mrow><mo>(</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable><mo>)</mo></mrow></math>"""
+        assertEquals("(1 2<br>3 4)", sanitizeHtml(html))
+    }
 }
