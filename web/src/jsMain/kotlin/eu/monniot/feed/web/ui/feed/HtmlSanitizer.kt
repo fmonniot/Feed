@@ -234,7 +234,9 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
             val src = extractAttr(rawAttrs, "src")
             val alt = extractAttr(rawAttrs, "alt") ?: ""
             if (src != null && isAllowedSrc(src)) {
-                parts += "src=\"${escapeAttr(src)}\""
+                // A relative `src` (`/blog/images/x.png`, `images/x.webp`) is resolved against the
+                // article's URL, like links (AR-12); absolute, protocol-relative and data: URLs stay.
+                parts += "src=\"${escapeAttr(resolveRelativeHref(src, ctx.baseUrl))}\""
                 parts += "alt=\"${escapeAttr(alt)}\""
                 // Constrain image size
                 parts += "style=\"max-width:100%;height:auto\""
