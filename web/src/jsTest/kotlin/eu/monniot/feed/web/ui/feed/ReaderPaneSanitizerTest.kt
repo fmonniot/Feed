@@ -335,8 +335,9 @@ class ReaderPaneSanitizerTest {
 
     @Test
     fun dataSvgImgSrcIsStripped() {
-        // data:image/svg+xml can embed <script> elements; excluded for defense-in-depth
-        // even though modern browsers sandbox SVG loaded via <img src>.
+        // data:image/svg+xml can embed <script> elements. Since AR-16 only the base64 form with a
+        // script-free document is allowed (ReaderPaneMediaTest.ar16_*); a raw or percent-encoded
+        // payload, as here, stays blocked.
         // Use a percent-encoded payload to avoid ">" inside the attribute value
         // (which would confuse the tag-level regex and prevent the src from
         // reaching isAllowedSrc at all).

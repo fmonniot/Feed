@@ -221,4 +221,70 @@ class ReaderPaneMediaTest {
     fun ar15_aDroppedTrackingPixelHasNoCaption() {
         assertEquals("", sanitizeHtml("""<img src="https://e.com/a.gif" width="1" height="1" title="spy">""", articleUrl))
     }
+
+    // -------------------------------------------------------------------------
+    // AR-16 — image formats (data:image/svg+xml)
+    // -------------------------------------------------------------------------
+
+    private fun b64(text: String): String = js("btoa(unescape(encodeURIComponent(text)))") as String
+
+    private val cleanSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"""
+
+    @Test
+    fun ar16_aBase64SvgDataUriIsKeptInAnImg() {
+        // V8 blog 11767 shape: `<img src="data:image/svg+xml;base64,…">`. Was: dropped (blank image).
+        val src = "data:image/svg+xml;base64,${b64(cleanSvg)}"
+        assertEquals(src, imgSrc("""<img src="$src" alt="chart">"""))
+        val charset = "data:image/svg+xml;charset=utf-8;base64,${b64(cleanSvg)}"
+        assertEquals(charset, imgSrc("""<img src="$charset">"""))
+        // Case of the scheme / media type does not matter to a browser.
+        val upper = "DATA:IMAGE/SVG+XML;BASE64,${b64(cleanSvg)}"
+        assertEquals(upper, imgSrc("""<img src="$upper">"""))
+    }
+
+    @Test
+    fun ar16_aBase64SvgWithScriptOrHandlersIsDropped() {
+        val evil = listOf(
+            """<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>""",
+            """<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>""",
+            """<svg xmlns="http://www.w3.org/2000/svg"><SCRIPT>alert(1)</SCRIPT></svg>""",
+            """<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><iframe src="javascript:alert(1)"></iframe></foreignObject></svg>""",
+            """<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect width="9" height="9"/></a></svg>""",
+            """<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9" onmouseover = "x()"/></svg>""",
+        )
+        for (svg in evil) {
+            assertNull(imgSrc("""<img src="data:image/svg+xml;base64,${b64(svg)}">"""), svg)
+        }
+    }
+
+    @Test
+    fun ar16_onlyTheWellFormedBase64FormIsAccepted() {
+        // Raw / percent-encoded payloads put markup in the attribute; the sanitizer cannot reason about it.
+        assertNull(imgSrc("""<img src="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E">"""))
+        assertNull(imgSrc("""<img src="data:image/svg+xml;utf8,<svg/>">"""))
+        // Not base64 characters, empty payload, not an SVG once decoded, extra parameters.
+        assertNull(imgSrc("""<img src="data:image/svg+xml;base64,@@@@">"""))
+        assertNull(imgSrc("""<img src="data:image/svg+xml;base64,">"""))
+        assertNull(imgSrc("""<img src="data:image/svg+xml;base64,${b64("<html><body>hi</body></html>")}">"""))
+        assertNull(imgSrc("""<img src="data:image/svg+xml;foo=bar;base64,${b64(cleanSvg)}">"""))
+        // Another media type that merely starts the same way.
+        assertNull(imgSrc("""<img src="data:image/svgz;base64,${b64(cleanSvg)}">"""))
+        assertNull(imgSrc("""<img src="data:text/html;base64,${b64(cleanSvg)}">"""))
+    }
+
+    @Test
+    fun ar16_anOversizedSvgDataUriIsDropped() {
+        val big = """<svg xmlns="http://www.w3.org/2000/svg"><!--${"a".repeat(800_000)}--></svg>"""
+        assertNull(imgSrc("""<img src="data:image/svg+xml;base64,${b64(big)}">"""))
+        val ok = """<svg xmlns="http://www.w3.org/2000/svg"><!--${"a".repeat(1000)}--></svg>"""
+        assertNotNull(imgSrc("""<img src="data:image/svg+xml;base64,${b64(ok)}">"""))
+    }
+
+    @Test
+    fun ar16_svgDataUrisAreStillRejectedEverywhereElse() {
+        val src = "data:image/svg+xml;base64,${b64(cleanSvg)}"
+        // Not as a link target: only <img src> may carry a data: URL.
+        assertFalse(sanitizeHtml("""<a href="$src">x</a>""", articleUrl).contains("data:"))
+        assertFalse(sanitizeHtml("""<p style="background:url($src)">x</p>""", articleUrl).contains("data:"))
+    }
 }

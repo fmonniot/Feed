@@ -25,7 +25,7 @@ import eu.monniot.feed.shared.util.isTrackingImage
  *    vbscript:, etc. — is rejected and the href dropped entirely.
  *    `mailto:` and `tel:` are kept too (without `target`). Relative URLs are resolved against `baseUrl` (the article's URL) when given.
  *  - <img src>: permits http:, https:, protocol-relative (//), relative URLs
- *    (no scheme), and data:image/ (embedded images). Everything else is
+ *    (no scheme), data:image/ (embedded images; SVG only in the narrow form of [isSafeSvgDataUri]). Everything else is
  *    rejected and the whole image dropped. Relative URLs are resolved against `baseUrl`.
  *    Tracking pixels are dropped too.
  *
@@ -616,15 +616,11 @@ private fun isAllowedHref(raw: String): Boolean {
  * Returns true if the src value is safe for an <img> element.
  *
  * Allowed: http:, https:, protocol-relative (//), relative URLs (no scheme),
- * and data:image/ excluding data:image/svg+xml (embedded raster images only).
+ * data:image/ raster images, and a base64 `data:image/svg+xml` that passes
+ * [isSafeSvgDataUri].
  *
  * data:text/ and other data: subtypes are rejected to prevent script execution
  * via data:text/html or data:application/javascript.
- *
- * data:image/svg+xml is excluded because SVG can embed <script> elements.
- * Modern browsers sandbox SVG loaded via <img src> and do not execute those
- * scripts, but the exclusion is explicit defense-in-depth for older clients
- * and avoids an invisible security assumption in the code.
  */
 private fun isAllowedSrc(raw: String): Boolean {
     val url = normalizeUrlForCheck(raw)
@@ -634,15 +630,57 @@ private fun isAllowedSrc(raw: String): Boolean {
         lower.startsWith("http://") -> true
         lower.startsWith("https://") -> true
         lower.startsWith("//") -> true
-        // SVG can embed <script>; exclude it even though modern browsers sandbox
-        // SVG loaded via <img src>. Other data:image/ subtypes (png, jpeg, gif,
-        // webp, avif) are raster formats that cannot execute scripts.
-        lower.startsWith("data:image/svg") -> false
+        // SVG is XML that can embed <script>: only the narrow form of isSafeSvgDataUri passes.
+        lower.startsWith("data:image/svg") -> isSafeSvgDataUri(url)
         lower.startsWith("data:image/") -> true
         // Relative URLs: allowed when no scheme is present
         else -> !hasScheme(lower)
     }
 }
+
+/** The longest `data:image/svg+xml` URL (in characters) an `<img src>` may carry (AR-16). */
+private const val SVG_DATA_URI_MAX_LENGTH = 1_000_000
+
+private val SVG_DATA_URI_PAYLOAD = Regex("^[A-Za-z0-9+/]*={0,2}$")
+
+/** Markup that has no place in an image: scripts, embedded HTML, event handlers, script URLs. */
+private val UNSAFE_SVG_CONTENT = Regex(
+    "<\\s*(script|foreignobject|iframe|object|embed)|\\son[a-z]+\\s*=|javascript:|data:text/html",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * `data:image/svg+xml` in an `<img src>` (AR-16; V8 blog 11767 has 12 of them), accepted only when
+ * every one of these holds:
+ *  - the URL is at most [SVG_DATA_URI_MAX_LENGTH] characters;
+ *  - it is the base64 form (`data:image/svg+xml[;charset=utf-8];base64,<payload>`). A percent-encoded or
+ *    raw payload would put `<` / `>` / quotes inside the attribute, which this regex-based sanitizer
+ *    cannot reason about (AR-30), so it stays blocked;
+ *  - the decoded document contains no script-capable markup ([UNSAFE_SVG_CONTENT]).
+ * Why this is safe at all: a browser renders an SVG loaded through `<img>` in "secure static mode": no
+ * script, no event handlers, no external resource loads, no `<foreignObject>` interaction. The content
+ * check is defense-in-depth for older engines, in the spirit of the check this replaces. Only
+ * [isAllowedSrc] (the `<img src>` path) calls it: `<a href="data:…">` is still rejected everywhere.
+ */
+private fun isSafeSvgDataUri(url: String): Boolean {
+    if (url.length > SVG_DATA_URI_MAX_LENGTH) return false
+    val comma = url.indexOf(',')
+    if (comma < 0) return false
+    val header = url.substring(0, comma).lowercase().split(';')
+    if (header.first() != "data:image/svg+xml") return false
+    val params = header.drop(1)
+    if (params.isEmpty() || params.last() != "base64") return false
+    if (params.dropLast(1).any { it != "charset=utf-8" && it != "charset=utf8" }) return false
+    val payload = url.substring(comma + 1)
+    if (payload.isEmpty() || !SVG_DATA_URI_PAYLOAD.matches(payload)) return false
+    val decoded = decodeBase64(payload) ?: return false
+    if (!decoded.contains("<svg", ignoreCase = true)) return false
+    return !UNSAFE_SVG_CONTENT.containsMatchIn(decoded)
+}
+
+/** `atob` on [payload], decoded as UTF-8; null when it is not valid base64. */
+private fun decodeBase64(payload: String): String? =
+    js("(function () { try { return new TextDecoder('utf-8').decode(Uint8Array.from(atob(payload), function (c) { return c.charCodeAt(0); })); } catch (e) { return null; } })()") as String?
 
 /**
  * Returns true if [lower] (already lowercased) looks like it contains a URL
