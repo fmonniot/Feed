@@ -34,14 +34,14 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 
 | Category | Items | Status |
 |---|---|---|
-| A. Block structure | AR-01 … AR-07 | todo |
+| A. Block structure | AR-01 … AR-07 | in progress |
 | B. Inline formatting and links | AR-08 … AR-11, AR-14 | todo |
 | C. Images and media | AR-12, 13, 15, 16, 17, 19 | todo |
 | D. Content, metadata, list-level | AR-21 … AR-25, 28 … 32 | todo |
 
 | ID | Status | Notes |
 |---|---|---|
-| AR-01 | todo | |
+| AR-01 | done | Android: lazy block separation in `htmlToContentSegments` (`ensureBreak`/`pendingNl`; `div`/`center`/`dt`/`dd`/`summary`/`address` = line break, `section`/`article`/`header`/`footer`/`nav`/`aside`/`main`/`figure`/`figcaption`/`details`/`dl` = paragraph gap; consecutive breaks collapse; blank source-formatting text nodes at block boundaries dropped; text segments no longer end in trailing newlines). Web: `rewriteTags` keeps those containers as attribute-less elements (still flattened to lines inside `<pre>`), margin rule for section-likes in tokens.css. Tests: `ReaderBlockStructureTest.ar01_*` (Android), `ReaderPaneBlockStructureTest.ar01_*` (web). Manual check needed: spacing look on web. |
 | AR-02 | todo | |
 | AR-03 | todo | |
 | AR-04 | todo | |

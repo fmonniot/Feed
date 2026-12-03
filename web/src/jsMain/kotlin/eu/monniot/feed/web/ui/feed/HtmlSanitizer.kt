@@ -5,7 +5,8 @@ package eu.monniot.feed.web.ui.feed
  *
  * Allowed tags: <p>, <a href>, <strong>, <em>, <blockquote>,
  *               <ul>, <ol>, <li>, <img src alt>, <h2>, <h3>,
- *               <br>, <pre>, <code>, <samp>, <kbd>
+ *               <br>, <pre>, <code>, <samp>, <kbd>,
+ *               block containers (<div>, <section>, <figure>, … see [BLOCK_CONTAINER_TAGS])
  *
  * Stripped unconditionally: <script>, <iframe>, <style>, inline event
  * handlers (on*="..."), non-allowlisted URL schemes.
@@ -37,11 +38,8 @@ fun sanitizeHtml(html: String): String {
     result = stripTagWithContent(result, "style")
     result = stripTagWithContent(result, "iframe")
 
-    // Step 2: Process remaining tags — clean attributes on allowed tags
-    result = processAllowedTags(result)
-
-    // Step 3: Strip any remaining HTML tags not in the allowlist
-    result = stripUnknownTags(result)
+    // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
+    result = rewriteTags(result)
 
     return result
 }
@@ -82,34 +80,52 @@ private fun stripTagWithContent(html: String, tagName: String): String {
     return result.toString()
 }
 
+/**
+ * Block containers kept as real elements so the browser lays them out as blocks
+ * (AR-01). They carry no attributes. Inside `<pre>` they are *not* kept: a
+ * Blogger-style `<pre><div>line</div></pre>` becomes plain lines (see [rewriteTags]).
+ */
+private val BLOCK_CONTAINER_TAGS = setOf(
+    "div", "section", "article", "header", "footer", "nav", "aside", "main",
+    "figure", "figcaption", "details", "summary", "dl", "dt", "dd", "address",
+)
+
 /** Set of allowed tag names (lowercase) */
 private val ALLOWED_TAGS = setOf(
     "p", "a", "strong", "em", "blockquote", "ul", "ol", "li", "img", "h2", "h3",
     "br", "pre", "code", "samp", "kbd",
-)
+) + BLOCK_CONTAINER_TAGS
 
 /**
- * Processes allowed tags: strips disallowed attributes and sanitizes
- * attribute values. Returns the HTML with cleaned allowed tags; unknown
- * tags are left for [stripUnknownTags] to handle.
+ * Rewrites every tag in one pass: allowed tags are re-emitted with only their
+ * safe attributes, everything else is dropped (its text content stays).
+ *
+ * Tracks `<pre>` nesting: inside a code block the block containers of
+ * [BLOCK_CONTAINER_TAGS] are not elements any more — a closing one becomes a
+ * newline (so `<pre><div>a</div><div>b</div></pre>` keeps one line per div) and an
+ * opening one disappears.
  */
-private fun processAllowedTags(html: String): String {
-    // Match any HTML tag
+private fun rewriteTags(html: String): String {
     val tagPattern = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>")
+    var preDepth = 0
     return tagPattern.replace(html) { match ->
         val closing = match.groupValues[1] == "/"
         val tag = match.groupValues[2].lowercase()
         val attrs = match.groupValues[3]
 
-        if (tag !in ALLOWED_TAGS) {
-            // Leave as-is for stripUnknownTags to remove (keep text content)
-            return@replace match.value
+        if (tag == "pre") {
+            preDepth = if (closing) maxOf(0, preDepth - 1) else preDepth + 1
         }
 
-        if (closing) return@replace "</$tag>"
-
-        val cleanedAttrs = buildAllowedAttributes(tag, attrs)
-        if (cleanedAttrs.isEmpty()) "<$tag>" else "<$tag $cleanedAttrs>"
+        when {
+            tag !in ALLOWED_TAGS -> ""
+            preDepth > 0 && tag in BLOCK_CONTAINER_TAGS -> if (closing) "\n" else ""
+            closing -> "</$tag>"
+            else -> {
+                val cleanedAttrs = buildAllowedAttributes(tag, attrs)
+                if (cleanedAttrs.isEmpty()) "<$tag>" else "<$tag $cleanedAttrs>"
+            }
+        }
     }
 }
 
@@ -244,20 +260,3 @@ private fun extractAttr(attrs: String, name: String): String? {
 
 private fun escapeAttr(value: String): String =
     value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
-
-private val BLOCK_TAGS = setOf(
-    "div", "section", "article", "header", "footer", "nav", "aside", "main",
-    "figure", "figcaption", "details", "summary", "address",
-)
-
-/** Removes any remaining HTML tags (those not in ALLOWED_TAGS were left by processAllowedTags) */
-private fun stripUnknownTags(html: String): String {
-    val tagPattern = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>")
-    return tagPattern.replace(html) { match ->
-        val tag = match.groupValues[2].lowercase()
-        val closing = match.groupValues[1] == "/"
-        if (tag in ALLOWED_TAGS) match.value
-        else if (closing && tag in BLOCK_TAGS) "\n"
-        else ""
-    }
-}

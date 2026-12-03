@@ -227,3 +227,11 @@
 [data-reader-body] :not(pre) > kbd {
   box-shadow: 0 1px 0 var(--feed-border);
 }
+
+/* ── Block structure (reader body) ── */
+
+/* Section-like containers are separated by a paragraph gap, like on Android (AR-01).
+   Plain <div> stays margin-less: it is only a line break, as in a browser. */
+[data-reader-body] :is(section, article, aside, header, footer, nav, main, details, dl) {
+  margin: 1em 0;
+}

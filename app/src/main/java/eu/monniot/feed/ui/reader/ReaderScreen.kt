@@ -121,6 +121,22 @@ private sealed class OpenSpan {
 }
 
 /**
+ * Block containers that start and end on their own line (like a browser's
+ * `display: block` with no margin): `<div>first</div><div>second</div>` reads as
+ * two lines, not `firstsecond` (AR-01).
+ */
+private val LINE_BLOCK_TAGS = setOf("div", "center", "dt", "dd", "summary", "address")
+
+/**
+ * Block containers that are separated from their neighbours by a paragraph gap
+ * (a blank line), like sections of an article (AR-01).
+ */
+private val PARAGRAPH_BLOCK_TAGS = setOf(
+    "section", "article", "header", "footer", "nav", "aside", "main",
+    "figure", "figcaption", "details", "dl",
+)
+
+/**
  * Converts an HTML string to an ordered list of [ContentSegment]s.
  *
  * Allowlist: `<p>`, `<a href>`, `<strong>`/`<b>`, `<em>`/`<i>`, `<blockquote>`,
@@ -173,6 +189,40 @@ fun htmlToContentSegments(
     // builder's own push/pop stack so a mid-walk flush can re-create them.
     val openSpans = ArrayDeque<OpenSpan>()
 
+    // Block separation is *lazy*: a block boundary only records how many newlines
+    // it wants before the next piece of content ([pendingNl]); they are written
+    // when that content arrives, minus the newlines already at the end of the
+    // text ([tailNl]). Consecutive boundaries therefore collapse
+    // (`</p></div><div><p>` is one paragraph gap, not four newlines), and nothing
+    // is written at the very start of a segment or after a flush.
+    var pendingNl = 0
+    var tailNl = 0
+
+    /** Asks for at least [n] newlines between the previous and the next content. */
+    fun ensureBreak(n: Int) {
+        if (n > pendingNl) pendingNl = n
+    }
+
+    fun materializeBreak() {
+        if (builder.length > 0) {
+            val need = pendingNl - tailNl
+            if (need > 0) {
+                builder.append("\n".repeat(need))
+                tailNl += need
+            }
+        }
+        pendingNl = 0
+    }
+
+    /** Appends content text, first writing any block separation that is owed. */
+    fun appendText(text: String) {
+        if (text.isEmpty()) return
+        materializeBreak()
+        builder.append(text)
+        val trailing = text.length - text.trimEnd('\n').length
+        tailNl = if (trailing == text.length) tailNl + trailing else trailing
+    }
+
     fun flushText() {
         // Close every span still open on the current builder, recording a legacy
         // "URL" string annotation for the portion of each link accumulated so far
@@ -198,6 +248,8 @@ fun htmlToContentSegments(
         // Re-open the same spans on a fresh builder so styling/links continue past
         // the flushed image, resetting link starts to the new builder's offsets.
         builder = AnnotatedString.Builder()
+        pendingNl = 0
+        tailNl = 0
         for (span in openSpans) {
             when (span) {
                 is OpenSpan.Style -> builder.pushStyle(span.style)
@@ -246,9 +298,12 @@ fun htmlToContentSegments(
     fun appendNode(node: Node) {
         when {
             node is TextNode -> {
-                builder.append(node.wholeText)
+                // A whitespace-only node at a block boundary (the newline between
+                // two <div>s, say) is source formatting, not content.
+                if (node.isBlank && (builder.length == 0 || pendingNl > 0 || tailNl > 0)) return
+                appendText(node.wholeText)
             }
-            node is Element -> when (node.tagName().lowercase()) {
+            node is Element -> when (val tag = node.tagName().lowercase()) {
                 "img" -> {
                     // Short-circuit on a blank raw attribute before consulting
                     // absUrl: with a base URI set, jsoup resolves an empty (or
@@ -263,21 +318,24 @@ fun htmlToContentSegments(
                     emitImage(src = src, alt = node.attr("alt"))
                 }
                 "p" -> {
+                    ensureBreak(2)
                     node.childNodes().forEach { appendNode(it) }
-                    builder.append("\n\n")
+                    pendingNl += 2
                 }
-                "br" -> builder.append("\n")
+                "br" -> appendText("\n")
                 "h2" -> {
+                    ensureBreak(2)
                     withStyleScope(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)) {
                         node.childNodes().forEach { appendNode(it) }
                     }
-                    builder.append("\n\n")
+                    ensureBreak(2)
                 }
                 "h3" -> {
+                    ensureBreak(2)
                     withStyleScope(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) {
                         node.childNodes().forEach { appendNode(it) }
                     }
-                    builder.append("\n\n")
+                    ensureBreak(2)
                 }
                 "strong", "b" -> {
                     withStyleScope(SpanStyle(fontWeight = FontWeight.Bold)) {
@@ -306,26 +364,27 @@ fun htmlToContentSegments(
                     }
                 }
                 "pre" -> {
+                    ensureBreak(2)
                     withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
                         // Preserve whitespace: use wholeText for text nodes inside <pre>
                         val inlineTags = setOf("code", "samp", "kbd", "span", "a", "strong", "em", "b", "i", "mark", "small", "sub", "sup")
                         fun appendPreNode(n: Node) {
                             when {
-                                n is TextNode -> builder.append(n.wholeText)
+                                n is TextNode -> appendText(n.wholeText)
                                 n is Element -> {
-                                    val tag = n.tagName().lowercase()
-                                    if (tag == "br") {
-                                        builder.append("\n")
+                                    val preTag = n.tagName().lowercase()
+                                    if (preTag == "br") {
+                                        appendText("\n")
                                     } else {
                                         n.childNodes().forEach { appendPreNode(it) }
-                                        if (tag !in inlineTags) builder.append("\n")
+                                        if (preTag !in inlineTags) appendText("\n")
                                     }
                                 }
                             }
                         }
                         node.childNodes().forEach { appendPreNode(it) }
                     }
-                    builder.append("\n\n")
+                    pendingNl += 2
                 }
                 "code", "samp", "kbd" -> {
                     withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
@@ -333,22 +392,32 @@ fun htmlToContentSegments(
                     }
                 }
                 "blockquote" -> {
+                    ensureBreak(2)
                     withStyleScope(SpanStyle(fontStyle = FontStyle.Italic)) {
                         node.childNodes().forEach { appendNode(it) }
                     }
-                    builder.append("\n")
+                    ensureBreak(2)
                 }
                 "ul", "ol" -> {
                     node.childNodes().forEach { appendNode(it) }
                 }
                 "li" -> {
-                    builder.append("• ")
+                    appendText("• ")
                     node.childNodes().forEach { appendNode(it) }
-                    builder.append("\n")
+                    ensureBreak(1)
                 }
                 else -> {
-                    // Generic container — recurse into children
+                    // Generic container: block containers get a line / paragraph
+                    // break around their children (AR-01); anything else (span, font,
+                    // custom tags…) is transparent.
+                    val gap = when (tag) {
+                        in PARAGRAPH_BLOCK_TAGS -> 2
+                        in LINE_BLOCK_TAGS -> 1
+                        else -> 0
+                    }
+                    if (gap > 0) ensureBreak(gap)
                     node.childNodes().forEach { appendNode(it) }
+                    if (gap > 0) ensureBreak(gap)
                 }
             }
         }

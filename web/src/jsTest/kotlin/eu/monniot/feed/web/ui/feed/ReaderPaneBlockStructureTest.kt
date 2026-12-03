@@ -1,0 +1,72 @@
+package eu.monniot.feed.web.ui.feed
+
+import kotlinx.browser.document
+import org.w3c.dom.HTMLElement
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Block-structure regression tests for [sanitizeHtml] (spec/ARTICLE_RENDERING_CASES.md,
+ * category A: AR-01 … AR-07). Inputs are the shapes found in the production database.
+ * Visual aspects (the `[data-reader-body]` rules in tokens.css) are verified manually.
+ */
+class ReaderPaneBlockStructureTest {
+
+    /** Parses [sanitizeHtml]'s output into a detached element, like the reader does with `unsafe { }`. */
+    private fun dom(html: String): HTMLElement {
+        val el = document.createElement("div") as HTMLElement
+        el.innerHTML = sanitizeHtml(html)
+        return el
+    }
+
+    // -------------------------------------------------------------------------
+    // AR-01 — block containers stay block elements
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar01_divsAreKeptAsBlocksWithoutAttributes() {
+        val input = """<div class="x" style="color:red" onclick="a()">first</div><div>second</div>"""
+        assertEquals("<div>first</div><div>second</div>", sanitizeHtml(input))
+    }
+
+    @Test
+    fun ar01_blockBetweenInlineTextKeepsItsOwnElement() {
+        assertEquals("intro text<div>block</div>tail", sanitizeHtml("intro text<div>block</div>tail"))
+    }
+
+    @Test
+    fun ar01_adjacentDivsParseAsTwoBlockChildren() {
+        val body = dom("<div>first</div><div>second</div>")
+        assertEquals(2, body.children.length)
+        assertEquals("first", body.children.item(0)?.textContent)
+        assertEquals("second", body.children.item(1)?.textContent)
+    }
+
+    @Test
+    fun ar01_bloggerDivsWithBrSpacers() {
+        val input = "<div>para one</div><div><br/></div><div>para two</div>"
+        assertEquals("<div>para one</div><div><br></div><div>para two</div>", sanitizeHtml(input))
+    }
+
+    @Test
+    fun ar01_sectionLikeContainersAreKept() {
+        val input = "<section>a</section><aside>b</aside><footer>c</footer><figure><figcaption>cap</figcaption></figure>"
+        assertEquals(input, sanitizeHtml(input))
+    }
+
+    @Test
+    fun ar01_containersInsidePreStillBecomeLines() {
+        // Existing Blogger fix must keep working with divs now being allowed elements.
+        val result = sanitizeHtml("<pre><div>val x = 1</div><div>val y = 2</div></pre>")
+        assertEquals("<pre>val x = 1\nval y = 2\n</pre>", result)
+        assertFalse(result.contains("<div"))
+    }
+
+    @Test
+    fun ar01_preDepthResetsAfterThePreBlock() {
+        val result = sanitizeHtml("<pre><div>code</div></pre><div>prose</div>")
+        assertTrue(result.endsWith("<div>prose</div>"), "div after </pre> is a normal block: $result")
+    }
+}
