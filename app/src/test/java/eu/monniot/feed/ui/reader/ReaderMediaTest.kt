@@ -320,4 +320,23 @@ class ReaderMediaTest {
         assertEquals("a\n\nx\n\nb", plainText("""<p>a</p><math display="block"><mi>x</mi></math><p>b</p>"""))
     }
 
+
+    // ---------------------------------------------------------------------------
+    // Review of category C
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun review_anEmbedWhoseAuthorityHidesAnotherHostIsNeverLabelledWithTheTrustedOne() {
+        // jsoup's absUrl already drops the userinfo (the row then honestly says evil.com); a URL it
+        // leaves alone is rejected by the shared parser. Either way the label and host are the real host.
+        for (src in listOf("https://art19.com:x@evil.com/phish", "https://www.youtube.com@evil.com/embed/dQw4w9WgXcQ")) {
+            for (embed in embeds("""<iframe src="$src"></iframe>""")) {
+                assertEquals("evil.com", embed.host)
+                assertEquals("Open embed", embed.label)
+                assertTrue(embed.url, embed.url.startsWith("https://evil.com/"))
+                assertNull(embed.thumbnailUrl)
+            }
+        }
+        assertEquals(1, embeds("""<iframe src="https://art19.com:8443/shows/x"></iframe>""").size)
+    }
 }

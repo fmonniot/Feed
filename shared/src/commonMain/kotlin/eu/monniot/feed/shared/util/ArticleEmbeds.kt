@@ -28,7 +28,10 @@ data class EmbedLink(
 /** The longest embed title kept, in characters. */
 const val EMBED_TITLE_MAX_LENGTH = 200
 
-private val EMBED_URL = Regex("^https?://([^/?#\\s\"'<>]+)([^\\s\"'<>]*)$", RegexOption.IGNORE_CASE)
+// The authority (group 1) cannot hold `@` (userinfo: `https://art19.com:x@evil.com/` shows one host and
+// opens another) or `\` (a browser reads it as `/`), and what follows it must start a path, query or
+// fragment; such URLs get no row.
+private val EMBED_URL = Regex("^https?://([^/?#\\\\@\\s\"'<>]+)((?:[/?#][^\\s\"'<>]*)?)$", RegexOption.IGNORE_CASE)
 private val YOUTUBE_ID = Regex("^[A-Za-z0-9_-]{11}$")
 private val YOUTUBE_LIST = Regex("^[A-Za-z0-9_-]{10,64}$")
 private val VIMEO_ID = Regex("^[0-9]{1,12}$")

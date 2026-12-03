@@ -112,4 +112,24 @@ class ArticleEmbedsTest {
         assertNull(embedLink("https://example.com/e", "   ")?.title)
         assertEquals(EMBED_TITLE_MAX_LENGTH, embedLink("https://example.com/e", "x".repeat(900))?.title?.length)
     }
+
+    @Test
+    fun review_aUrlWithUserinfoInItsAuthorityGetsNoRow() {
+        // Showed "Listen on Art19" but opened evil.com.
+        for (src in listOf(
+            "https://art19.com:x@evil.com/phish",
+            "https://user@art19.com/x",
+            "https://www.youtube.com@evil.com/embed/dQw4w9WgXcQ",
+            "https://art19.com\\@evil.com/x",
+            "https://art19.com\\.evil.com/x",
+            "//art19.com:x@evil.com/phish",
+        )) {
+            assertNull(embedLink(src, null), src)
+        }
+        // Ports, paths, queries and fragments are still fine.
+        assertEquals("art19.com", embedLink("https://art19.com:8443/shows/x", null)?.host)
+        assertEquals("example.com", embedLink("https://example.com?x=1", null)?.host)
+        assertEquals("example.com", embedLink("https://example.com#f", null)?.host)
+        assertEquals("https://example.com/a@b", embedLink("https://example.com/a@b", null)?.url)
+    }
 }

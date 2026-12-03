@@ -570,4 +570,11 @@ class ReaderPaneMediaTest {
         assertEquals(3, Regex("""<a\b""").findAll(result).count(), result)
         assertFalse(result.contains("</a><a href=\"https://example.com/post\""), result)
     }
+
+    @Test
+    fun review_anEmbedWhoseAuthorityHidesAnotherHostGetsNoRow() {
+        assertEquals(0, embedRows("""<iframe src="https://art19.com:x@evil.com/phish"></iframe>""").size)
+        assertEquals(0, embedRows("""<iframe src="https://www.youtube.com@evil.com/embed/dQw4w9WgXcQ"></iframe>""").size)
+        assertEquals(1, embedRows("""<iframe src="https://art19.com:8443/shows/x"></iframe>""").size)
+    }
 }
