@@ -548,4 +548,26 @@ class ReaderPaneMediaTest {
         assertEquals(1, rows.size)
         assertEquals("https://example.com/e", rows.single().getAttribute("href"))
     }
+
+    @Test
+    fun review_anEmbedInsideALinkDoesNotNestAnchors() {
+        val html = """<a href="https://example.com/post" id="top"><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe> Read more</a>"""
+        val el = dom(html)
+        assertNull(el.querySelector("a a"), sanitizeHtml(html, articleUrl))
+        assertEquals(1, el.querySelectorAll("a[data-embed]").length)
+        // The text after the video is still a working link to the post.
+        val outer = (0 until el.querySelectorAll("a[href='https://example.com/post']").length)
+            .map { el.querySelectorAll("a[href='https://example.com/post']").item(it) as org.w3c.dom.Element }
+        assertTrue(outer.any { it.textContent?.contains("Read more") == true })
+        // Reopening the anchor does not duplicate its id.
+        assertTrue(Regex("""id="[^"]*top"""").findAll(sanitizeHtml(html, articleUrl)).count() <= 1)
+    }
+
+    @Test
+    fun review_aRowAfterTheLinkHasClosedIsNotSplit() {
+        val html = """<a href="https://example.com/post">Post</a><iframe src="https://example.com/e"></iframe><a href="https://example.com/b">B</a>"""
+        val result = sanitizeHtml(html, articleUrl)
+        assertEquals(3, Regex("""<a\b""").findAll(result).count(), result)
+        assertFalse(result.contains("</a><a href=\"https://example.com/post\""), result)
+    }
 }

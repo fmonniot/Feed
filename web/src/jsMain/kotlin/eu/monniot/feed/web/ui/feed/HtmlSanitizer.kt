@@ -86,17 +86,27 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
  * row's markup can never be spliced into an attribute (review of AR-17). The scan reuses
  * [TAG_PATTERN] on the already rewritten output, where every attribute value is escaped and so cannot
  * contain `>`.
+ *
+ * A row inside an open `<a>` would nest an anchor in an anchor, and the HTML parser then splits the
+ * outer link. So there the outer anchor is closed before the row and reopened (without its `id`)
+ * after it: `<a href=x>[video] Read more</a>` stays a working link around "Read more".
  */
 private fun substituteEmbedRows(html: String, embeds: List<EmbedLink>, marker: String): String {
     val markerPattern = Regex("${Regex.escape(marker)}(\\d+)_")
     val out = StringBuilder()
+    var openAnchor: String? = null
     fun text(segment: String) {
         var last = 0
         for (m in markerPattern.findAll(segment)) {
             out.append(segment, last, m.range.first)
             last = m.range.last + 1
             val row = embeds.getOrNull(m.groupValues[1].toInt())?.let { renderEmbedRow(it) } ?: continue
-            out.append(row)
+            val anchor = openAnchor
+            if (anchor == null) {
+                out.append(row)
+            } else {
+                out.append("</a>").append(row).append(anchor.replace(Regex("\\sid=\"[^\"]*\""), ""))
+            }
         }
         out.append(segment, last, segment.length)
     }
@@ -105,6 +115,9 @@ private fun substituteEmbedRows(html: String, embeds: List<EmbedLink>, marker: S
         text(html.substring(last, tag.range.first))
         out.append(markerPattern.replace(tag.value, ""))
         last = tag.range.last + 1
+        if (tag.groupValues[2].equals("a", ignoreCase = true)) {
+            openAnchor = if (tag.groupValues[1] == "/") null else tag.value
+        }
     }
     text(html.substring(last))
     return out.toString()
