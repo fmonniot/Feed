@@ -6,6 +6,7 @@ import org.w3c.dom.HTMLElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -27,6 +28,18 @@ class ReaderPaneContentTest {
         val body = host.querySelector("[data-reader-body]")
         assertNotNull(body)
         return body as HTMLElement
+    }
+
+    @Test
+    fun theExcerptIsNotRenderedBetweenTheTitleAndTheActionRow() {
+        val host = document.createElement("div") as HTMLElement
+        val withExcerpt = article("<p>The body text</p>").copy(excerpt = "A distinctive excerpt")
+        eu.monniot.feed.web.ui.dom.render(host) { renderArticleView(withExcerpt, fontSize = 18) }
+        assertNull(host.querySelector("[data-reader-dek]"))
+        assertTrue(host.textContent?.contains("A distinctive excerpt") != true)
+        // The action row and body are still there.
+        assertNotNull(host.querySelector("#reader-mark-unread-btn"))
+        assertNotNull(host.querySelector("[data-reader-body]"))
     }
 
     @Test
