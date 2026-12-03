@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import eu.monniot.feed.ui.theme.FeedTheme
 import eu.monniot.feed.shared.ArticleItem
+import eu.monniot.feed.shared.util.pixelsToDp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,31 +35,60 @@ class ReaderMediaRenderTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
+    /** A `data:` URI of a solid [width] x [height] px PNG: a real image Coil can decode without a network. */
+    private fun pngDataUri(width: Int, height: Int): String {
+        val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val bytes = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "png", it) }.toByteArray()
+        return "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+    }
+
     @Test
-    fun ar13_anIconIsNotStretchedToTheColumnWidth() {
+    fun ar13_aDeclaredIconIsNotStretchedToTheColumnWidth() {
         composeTestRule.setContent {
             FeedTheme {
                 Column {
                     ReaderImage(ContentSegment.Image(src = "file:///does-not-exist-icon.png", alt = "Share", width = 32, height = 32))
-                    ReaderImage(ContentSegment.Image(src = "file:///does-not-exist-photo.png", alt = "Photo"))
                 }
             }
         }
 
-        val images = composeTestRule.onAllNodesWithTag(READER_IMAGE_TAG)
-        images[0].assertWidthIsEqualTo(32.dp)
-        images[0].assertHeightIsEqualTo(32.dp)
-        val photoWidth = images[1].fetchSemanticsNode().size.width
-        val iconWidth = images[0].fetchSemanticsNode().size.width
-        org.junit.Assert.assertTrue("a normal image fills the column ($photoWidth px), an icon does not ($iconWidth px)", photoWidth > iconWidth * 4)
+        val icon = composeTestRule.onNodeWithTag(READER_IMAGE_TAG)
+        icon.assertWidthIsEqualTo(32.dp)
+        icon.assertHeightIsEqualTo(32.dp)
+    }
+
+    @Test
+    fun review_anUndeclaredSmallImageIsShownAtItsNaturalSizeInDpOnceLoaded() {
+        composeTestRule.setContent { FeedTheme { Column { ReaderImage(ContentSegment.Image(src = pngDataUri(40, 24), alt = "icon")) } } }
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule.onAllNodesWithTag(READER_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        val density = composeTestRule.density.density
+        val node = composeTestRule.onNodeWithTag(READER_IMAGE_TAG)
+        node.assertWidthIsEqualTo(pixelsToDp(40, density).dp)
+        node.assertHeightIsEqualTo(pixelsToDp(24, density).dp)
+    }
+
+    @Test
+    fun review_anUndeclaredLargeImageFillsTheColumnOnceLoaded() {
+        composeTestRule.setContent { FeedTheme { Column { ReaderImage(ContentSegment.Image(src = pngDataUri(1200, 800), alt = "photo")) } } }
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule.onAllNodesWithTag(READER_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        val density = composeTestRule.density.density
+        val widthPx = composeTestRule.onNodeWithTag(READER_IMAGE_TAG).fetchSemanticsNode().size.width
+        org.junit.Assert.assertTrue("a large image fills the column ($widthPx px)", widthPx > 64 * density * 2)
     }
 
     @Test
     fun ar15_theCaptionIsShownUnderTheImage() {
         composeTestRule.setContent {
             FeedTheme {
-                ReaderImage(ContentSegment.Image(src = "file:///does-not-exist.png", alt = "Alt", caption = "The punchline"))
+                Column { ReaderImage(ContentSegment.Image(src = pngDataUri(200, 120), alt = "Alt", caption = "The punchline")) }
             }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule.onAllNodesWithTag(READER_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithTag(READER_IMAGE_CAPTION_TAG).assertTextEquals("The punchline")
         val image = composeTestRule.onNodeWithTag(READER_IMAGE_TAG).fetchSemanticsNode().boundsInRoot

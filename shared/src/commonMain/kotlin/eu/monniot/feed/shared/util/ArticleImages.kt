@@ -74,9 +74,18 @@ fun declaredIconSize(width: String?, height: String?): DeclaredSize? {
 }
 
 /**
+ * A size in device pixels as density-independent pixels (Android: `px / density`), rounded and at
+ * least 1. A loaded bitmap measures its natural size in pixels; icon classification and display
+ * need dp ([inlineImageSize]).
+ */
+fun pixelsToDp(pixels: Int, density: Float): Int =
+    if (pixels <= 0 || density <= 0f) 0 else kotlin.math.round(pixels / density).toInt().coerceAtLeast(1)
+
+/**
  * The size an image is shown at when it must not be stretched to the column width (AR-13):
  * its [declared] icon size if there is one, else its natural size once it is known ([naturalWidth] x
- * [naturalHeight] px) and no larger than [ICON_MAX_PX] on either side. Null means "fill the column".
+ * [naturalHeight], in dp: see [pixelsToDp]) and no larger than [ICON_MAX_PX] on either side. Null
+ * means "fill the column".
  */
 fun inlineImageSize(declared: DeclaredSize?, naturalWidth: Int?, naturalHeight: Int?): DeclaredSize? {
     if (declared != null && (declared.width != null || declared.height != null)) return declared

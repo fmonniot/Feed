@@ -153,4 +153,22 @@ class ArticleImagesTest {
         assertNull(imageCaption("a &amp; b", "a & b", decodeEntities = true))
         assertNull(imageCaption("a &amp; b", "A &amp; B", decodeEntities = false))
     }
+
+    @Test
+    fun review_pixelsAreConvertedToDpWithTheScreenDensity() {
+        assertEquals(40, pixelsToDp(40, 1f))
+        assertEquals(16, pixelsToDp(42, 2.625f))
+        assertEquals(1, pixelsToDp(1, 3f))
+        assertEquals(0, pixelsToDp(0, 2f))
+        assertEquals(0, pixelsToDp(10, 0f))
+    }
+
+    @Test
+    fun review_aNaturalSizeIsClassifiedInDpNotPixels() {
+        // 150 px on a 2.625x screen is 57 dp: an icon. The same 150 px on a 1x screen is 150 dp: not.
+        assertEquals(DeclaredSize(57, 57), inlineImageSize(null, pixelsToDp(150, 2.625f), pixelsToDp(150, 2.625f)))
+        assertNull(inlineImageSize(null, pixelsToDp(150, 1f), pixelsToDp(150, 1f)))
+        // A big photo is never an icon, whatever the density.
+        assertNull(inlineImageSize(null, pixelsToDp(1200, 3f), pixelsToDp(800, 3f)))
+    }
 }

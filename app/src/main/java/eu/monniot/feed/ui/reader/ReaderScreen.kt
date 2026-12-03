@@ -48,9 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
@@ -83,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImageContent
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.util.DeclaredSize
 import eu.monniot.feed.shared.util.EmbedKind
@@ -91,6 +95,7 @@ import eu.monniot.feed.shared.util.ICON_MAX_PX
 import eu.monniot.feed.shared.util.declaredIconSize
 import eu.monniot.feed.shared.util.embedLink
 import eu.monniot.feed.shared.util.imageCaption
+import eu.monniot.feed.shared.util.pixelsToDp
 import eu.monniot.feed.shared.util.inlineImageSize
 import eu.monniot.feed.shared.util.isTrackingImage
 import eu.monniot.feed.ui.theme.ButtonSize
@@ -102,6 +107,7 @@ import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
 import eu.monniot.feed.ui.theme.SourceSerif4
 import eu.monniot.feed.ui.theme.tokens
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
@@ -1420,33 +1426,62 @@ fun ReaderScreen(
 
 /**
  * An article image. A normal image fills the column; an icon (declared <= [ICON_MAX_PX] px, or
- * measuring that once loaded) keeps its own size at the start of the line instead of being blown
+ * loading at that many dp) keeps its own size at the start of the line instead of being blown
  * up to the column width (AR-13). The image's `title`, when there is one, is a caption under it (AR-15).
+ *
+ * An image with a declared size is laid out at once. One without is laid out only when it has loaded,
+ * from the painter's own size (pixels, converted with the screen density): nothing is reserved before
+ * that, so it never appears at the column width and then shrinks.
  */
 @Composable
 internal fun ReaderImage(segment: ContentSegment.Image, fontSize: Int = 18) {
-    var natural by remember(segment.src) { mutableStateOf<IntSize?>(null) }
-    val icon = inlineImageSize(DeclaredSize(segment.width, segment.height), natural?.width, natural?.height)
-    val sizeModifier = when {
-        icon == null -> Modifier.fillMaxWidth().padding(vertical = 12.dp)
-        icon.width != null && icon.height != null -> Modifier.padding(vertical = 4.dp).size(icon.width!!.dp, icon.height!!.dp)
-        icon.width != null -> Modifier.padding(vertical = 4.dp).width(icon.width!!.dp)
-        else -> Modifier.padding(vertical = 4.dp).height(icon.height!!.dp)
-    }
     Column {
-        AsyncImage(
-            model = segment.src,
-            contentDescription = segment.alt.ifBlank { null },
-            modifier = sizeModifier.testTag(READER_IMAGE_TAG),
-            contentScale = when {
-                icon == null -> ContentScale.FillWidth
-                icon.width != null && icon.height != null -> ContentScale.Fit
-                icon.width != null -> ContentScale.FillWidth
-                else -> ContentScale.FillHeight
-            },
-            alignment = Alignment.CenterStart,
-            onSuccess = { state -> natural = IntSize(state.result.image.width, state.result.image.height) },
-        )
+        val declaredWidth = segment.width
+        val declaredHeight = segment.height
+        if (declaredWidth != null || declaredHeight != null) {
+            val sizeModifier = when {
+                declaredWidth != null && declaredHeight != null -> Modifier.padding(vertical = 4.dp).size(declaredWidth.dp, declaredHeight.dp)
+                declaredWidth != null -> Modifier.padding(vertical = 4.dp).width(declaredWidth.dp)
+                else -> Modifier.padding(vertical = 4.dp).height(declaredHeight!!.dp)
+            }
+            AsyncImage(
+                model = segment.src,
+                contentDescription = segment.alt.ifBlank { null },
+                modifier = sizeModifier.testTag(READER_IMAGE_TAG),
+                contentScale = when {
+                    declaredWidth != null && declaredHeight != null -> ContentScale.Fit
+                    declaredWidth != null -> ContentScale.FillWidth
+                    else -> ContentScale.FillHeight
+                },
+                alignment = Alignment.CenterStart,
+            )
+        } else {
+            val density = LocalDensity.current.density
+            SubcomposeAsyncImage(
+                model = segment.src,
+                contentDescription = segment.alt.ifBlank { null },
+                // No `fillMaxWidth` here: the box propagates its min constraints to its content, which
+                // would stretch an icon to the column width. The content fills the column itself.
+                alignment = Alignment.CenterStart,
+                loading = {},
+                success = { state ->
+                    val natural = state.painter.intrinsicSize
+                    val icon = if (natural.isSpecified) {
+                        inlineImageSize(null, pixelsToDp(natural.width.roundToInt(), density), pixelsToDp(natural.height.roundToInt(), density))
+                    } else null
+                    val iconWidth = icon?.width
+                    val iconHeight = icon?.height
+                    SubcomposeAsyncImageContent(
+                        modifier = (
+                            if (iconWidth == null || iconHeight == null) Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                            else Modifier.padding(vertical = 4.dp).size(iconWidth.dp, iconHeight.dp)
+                            ).testTag(READER_IMAGE_TAG),
+                        contentScale = if (icon == null) ContentScale.FillWidth else ContentScale.Fit,
+                        alignment = Alignment.CenterStart,
+                    )
+                },
+            )
+        }
         segment.caption?.let { caption ->
             val colors = LocalFeedColors.current
             Text(
