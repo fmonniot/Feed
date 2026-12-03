@@ -124,4 +124,47 @@ class ReaderPaneBlockStructureTest {
         assertEquals(5, ol.start)
         assertEquals(2, ol.children.length)
     }
+
+    // -------------------------------------------------------------------------
+    // AR-04 — tables
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar04_tableIsKeptAndWrappedInAScrollContainer() {
+        val input = "<table><tr><th>go</th><th>c++</th></tr><tr><td>1</td><td>2</td></tr></table>"
+        assertEquals(
+            "<div data-table-scroll><table><tr><th>go</th><th>c++</th></tr><tr><td>1</td><td>2</td></tr></table></div>",
+            sanitizeHtml(input),
+        )
+    }
+
+    @Test
+    fun ar04_tableStructureAndSpansSurvive() {
+        val input = """<table border="1" width="100%" style="color:red"><caption>C</caption><thead><tr><th colspan="2" align="right" onclick="x()">h</th></tr></thead><tbody><tr><td rowspan="2">a</td><td>b</td></tr></tbody></table>"""
+        val result = sanitizeHtml(input)
+        assertTrue(result.contains("<caption>C</caption>"), result)
+        assertTrue(result.contains("<th colspan=\"2\">h</th>"), result)
+        assertTrue(result.contains("<td rowspan=\"2\">a</td>"), result)
+        assertFalse(result.contains("border"), result)
+        assertFalse(result.contains("onclick"), result)
+        assertFalse(result.contains("style"), result)
+    }
+
+    @Test
+    fun ar04_spanValuesAreValidated() {
+        assertEquals("<td>x</td>", sanitizeHtml("""<td colspan="2;evil" rowspan="99999">x</td>""").replace("<div data-table-scroll>", ""))
+    }
+
+    @Test
+    fun ar04_browserParsesCellsIntoRowsAndColumns() {
+        val body = dom("<table><tr><th>go</th><th>c++</th></tr><tr><td>1</td><td>2</td></tr></table>")
+        val table = body.querySelector("div[data-table-scroll] > table") as org.w3c.dom.HTMLTableElement
+        assertEquals(2, table.rows.length)
+        assertEquals(2, table.rows.item(1)!!.asDynamic().cells.length)
+    }
+
+    @Test
+    fun ar04_tableTagsInsidePreAreFlattened() {
+        assertEquals("<pre>a\n</pre>", sanitizeHtml("<pre><table><tr><td>a</td></tr></table></pre>"))
+    }
 }

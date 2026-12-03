@@ -6,7 +6,8 @@ package eu.monniot.feed.web.ui.feed
  * Allowed tags: <p>, <a href>, <strong>, <em>, <blockquote>,
  *               <ul>, <ol>, <li>, <img src alt>, <h1>–<h6>,
  *               <br>, <pre>, <code>, <samp>, <kbd>,
- *               block containers (<div>, <section>, <figure>, … see [BLOCK_CONTAINER_TAGS])
+ *               block containers (<div>, <section>, <figure>, … see [BLOCK_CONTAINER_TAGS]),
+ *               tables (<table>, <tr>, <td>, … see [TABLE_TAGS])
  *
  * Stripped unconditionally: <script>, <iframe>, <style>, inline event
  * handlers (on*="..."), non-allowlisted URL schemes.
@@ -90,12 +91,18 @@ private val BLOCK_CONTAINER_TAGS = setOf(
     "figure", "figcaption", "details", "summary", "dl", "dt", "dd", "address",
 )
 
+/**
+ * Table tags (AR-04). `<table>` is wrapped in a horizontally scrollable `<div data-table-scroll>`
+ * so a wide data table scrolls instead of overflowing the reading column.
+ */
+private val TABLE_TAGS = setOf("table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption")
+
 /** Set of allowed tag names (lowercase) */
 private val ALLOWED_TAGS = setOf(
     "p", "a", "strong", "em", "blockquote", "ul", "ol", "li", "img",
     "h1", "h2", "h3", "h4", "h5", "h6",
     "br", "pre", "code", "samp", "kbd",
-) + BLOCK_CONTAINER_TAGS
+) + BLOCK_CONTAINER_TAGS + TABLE_TAGS
 
 /**
  * Rewrites every tag in one pass: allowed tags are re-emitted with only their
@@ -120,7 +127,9 @@ private fun rewriteTags(html: String): String {
 
         when {
             tag !in ALLOWED_TAGS -> ""
-            preDepth > 0 && tag in BLOCK_CONTAINER_TAGS -> if (closing) "\n" else ""
+            preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else ""
+            preDepth > 0 && tag in TABLE_TAGS -> ""
+            tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table>"
             closing -> "</$tag>"
             else -> {
                 val cleanedAttrs = buildAllowedAttributes(tag, attrs)
@@ -161,6 +170,12 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String): String {
             }
             extractAttr(rawAttrs, "type")?.trim()?.takeIf { it in setOf("1", "a", "A", "i", "I") }
                 ?.let { parts += "type=\"$it\"" }
+        }
+        "th", "td" -> {
+            extractAttr(rawAttrs, "colspan")?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
+                ?.let { parts += "colspan=\"$it\"" }
+            extractAttr(rawAttrs, "rowspan")?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
+                ?.let { parts += "rowspan=\"$it\"" }
         }
         "li" -> {
             extractAttr(rawAttrs, "value")?.trim()?.toIntOrNull()?.let { parts += "value=\"$it\"" }

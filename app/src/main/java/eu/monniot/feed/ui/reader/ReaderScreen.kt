@@ -101,7 +101,17 @@ import org.jsoup.nodes.TextNode
 sealed class ContentSegment {
     data class Text(val annotatedString: AnnotatedString) : ContentSegment()
     data class Image(val src: String, val alt: String) : ContentSegment()
+
+    /**
+     * A data table (AR-04). Rows are padded to [columns] grid columns, so the renderer can lay
+     * cells out as a plain grid. Tables that cannot be shown as a grid (layout tables holding
+     * images or other tables) are linearized into [Text] segments instead.
+     */
+    data class Table(val rows: List<List<TableCell>>, val columns: Int) : ContentSegment()
 }
+
+/** One `<th>`/`<td>` of a [ContentSegment.Table]; [colSpan] grid columns wide. */
+data class TableCell(val text: AnnotatedString, val header: Boolean, val colSpan: Int = 1)
 
 /** An open `<ul>`/`<ol>` while walking the DOM (AR-03). */
 private class ListCtx(
@@ -170,6 +180,48 @@ private val PARAGRAPH_BLOCK_TAGS = setOf(
     "section", "article", "header", "footer", "nav", "aside", "main",
     "figure", "figcaption", "details", "dl",
 )
+
+/** Direct rows of a table (not those of tables nested in its cells). */
+private fun directRows(table: Element): List<Element> =
+    table.select("> tr, > thead > tr, > tbody > tr, > tfoot > tr")
+
+private fun rowCells(row: Element): List<Element> =
+    row.children().filter { it.tagName().lowercase() in setOf("td", "th") }
+
+/**
+ * A table we render as a grid: at least one row with two cells, and no images or nested
+ * tables (those are layout tables and read better as a flow).
+ */
+private fun isDataTable(table: Element): Boolean {
+    val rows = directRows(table)
+    if (rows.none { rowCells(it).size >= 2 }) return false
+    return table.select("img, svg, table").none { it !== table }
+}
+
+/** Builds the [ContentSegment.Table] for [table]: cells flattened to text, rows padded to a grid. */
+private fun tableToGrid(table: Element, accentColor: Color, baseUri: String): ContentSegment.Table? {
+    val rows = directRows(table).map { row ->
+        rowCells(row).map { cell ->
+            val text = htmlToContentSegments(cell.html(), accentColor, baseUri)
+                .filterIsInstance<ContentSegment.Text>()
+                .fold(AnnotatedString("")) { acc, seg ->
+                    if (acc.isEmpty()) seg.annotatedString else acc + AnnotatedString("\n") + seg.annotatedString
+                }
+            TableCell(
+                text = text,
+                header = cell.tagName().equals("th", ignoreCase = true),
+                colSpan = cell.attr("colspan").trim().toIntOrNull()?.coerceIn(1, 20) ?: 1,
+            )
+        }
+    }.filter { it.isNotEmpty() }
+    if (rows.all { row -> row.all { it.text.isBlank() } }) return null
+    val columns = rows.maxOf { row -> row.sumOf { it.colSpan } }
+    val padded = rows.map { row ->
+        val missing = columns - row.sumOf { it.colSpan }
+        if (missing > 0) row + TableCell(AnnotatedString(""), header = false, colSpan = missing) else row
+    }
+    return ContentSegment.Table(rows = padded, columns = columns)
+}
 
 /**
  * Converts an HTML string to an ordered list of [ContentSegment]s.
@@ -490,6 +542,42 @@ fun htmlToContentSegments(
                         node.childNodes().forEach { appendNode(it) }
                     }
                     ensureBreak(2)
+                }
+                "table" -> {
+                    val grid = if (isDataTable(node)) tableToGrid(node, accentColor, baseUri) else null
+                    if (grid != null) {
+                        node.selectFirst("> caption")?.let { appendNode(it) }
+                        flushText()
+                        segments.add(grid)
+                    } else {
+                        // Layout table (or one holding images / tables): read it as a flow of
+                        // rows, one cell per line, so nothing is lost.
+                        startBlock(2)
+                        node.childNodes().forEach { appendNode(it) }
+                        ensureBreak(2)
+                    }
+                }
+                "thead", "tbody", "tfoot", "colgroup" -> node.childNodes().forEach { appendNode(it) }
+                "caption" -> {
+                    startBlock(2)
+                    node.childNodes().forEach { appendNode(it) }
+                    ensureBreak(2)
+                }
+                "tr" -> {
+                    startBlock(1)
+                    node.childNodes().forEach { appendNode(it) }
+                    ensureBreak(1)
+                }
+                "td", "th" -> {
+                    startBlock(1)
+                    if (tag == "th") {
+                        withStyleScope(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            node.childNodes().forEach { appendNode(it) }
+                        }
+                    } else {
+                        node.childNodes().forEach { appendNode(it) }
+                    }
+                    ensureBreak(1)
                 }
                 "ul", "ol" -> {
                     val depth = listStack.size + 1
@@ -836,6 +924,13 @@ fun ReaderScreen(
                                     textAlign = TextAlign.Justify,
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        is ContentSegment.Table -> {
+                            ReaderTable(
+                                table = segment,
+                                fontSize = fontSize,
+                                modifier = Modifier.padding(vertical = 12.dp),
                             )
                         }
                         is ContentSegment.Image -> {

@@ -251,3 +251,29 @@
 /* Lists (AR-03): paragraphs inside items must not double the item spacing. */
 [data-reader-body] li > p { margin: 0.25em 0; }
 [data-reader-body] li > :is(ul, ol) { margin: 0.25em 0; }
+
+/* Tables (AR-04): the sanitizer wraps every <table> in a scroll container. */
+[data-reader-body] div[data-table-scroll] {
+  overflow-x: auto;
+  margin: 1em 0;
+}
+[data-reader-body] table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+[data-reader-body] :is(th, td) {
+  border: 1px solid var(--feed-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+[data-reader-body] th {
+  background: var(--feed-panel);
+  font-weight: 600;
+}
+[data-reader-body] caption {
+  font-weight: 600;
+  padding: 0 0 6px;
+  text-align: left;
+}

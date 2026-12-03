@@ -231,4 +231,74 @@ class ReaderBlockStructureTest {
         val indent = after.paragraphStyles.single().item.textIndent!!
         assertEquals("text after the image sits at the hanging position", indent.firstLine, indent.restLine)
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-04 — tables
+    // ---------------------------------------------------------------------------
+
+    private fun ContentSegment.Table.cellTexts(): List<List<String>> =
+        rows.map { row -> row.map { it.text.text } }
+
+    @Test
+    fun ar04_dataTableBecomesAGridSegment() {
+        // Was: "goc++12" (cells concatenated)
+        val html = "<table><tr><th>go</th><th>c++</th></tr><tr><td>1</td><td>2</td></tr></table>"
+        val table = segments(html).single() as ContentSegment.Table
+        assertEquals(listOf(listOf("go", "c++"), listOf("1", "2")), table.cellTexts())
+        assertEquals(2, table.columns)
+        assertEquals(listOf(true, true), table.rows[0].map { it.header })
+        assertEquals(listOf(false, false), table.rows[1].map { it.header })
+    }
+
+    @Test
+    fun ar04_theadTbodyAndCaptionAreHandled() {
+        val html = """<p>before</p>
+            <table><caption>Results</caption><thead><tr><th>a</th><th>b</th></tr></thead>
+            <tbody><tr><td>1</td><td>2</td></tr></tbody></table><p>after</p>"""
+        val segs = segments(html)
+        assertEquals(
+            listOf("Text", "Table", "Text"),
+            segs.map { it::class.simpleName },
+        )
+        // the caption is read as a paragraph above the grid
+        assertEquals("before\n\nResults", (segs[0] as ContentSegment.Text).annotatedString.text)
+        assertEquals(listOf(listOf("a", "b"), listOf("1", "2")), (segs[1] as ContentSegment.Table).cellTexts())
+        assertEquals("after", (segs[2] as ContentSegment.Text).annotatedString.text)
+    }
+
+    @Test
+    fun ar04_colspanAndShortRowsArePaddedToAGrid() {
+        val html = """<table><tr><td colspan="2">wide</td><td>x</td></tr><tr><td>1</td><td>2</td></tr></table>"""
+        val table = segments(html).single() as ContentSegment.Table
+        assertEquals(3, table.columns)
+        assertEquals(listOf(2, 1), table.rows[0].map { it.colSpan })
+        // second row: 2 cells + 1 padding cell spanning the missing column
+        assertEquals(3, table.rows[1].sumOf { it.colSpan })
+    }
+
+    @Test
+    fun ar04_cellKeepsLinksAndInlineStyle() {
+        val html = """<table><tr><td><a href="https://e.com/x">link</a></td><td><b>bold</b></td></tr></table>"""
+        val table = segments(html).single() as ContentSegment.Table
+        val link = table.rows[0][0].text
+        assertEquals("https://e.com/x", link.getStringAnnotations("URL", 0, link.length).single().item)
+        assertEquals(true, table.rows[0][1].text.spanStyles.any { it.item.fontWeight?.weight == 700 })
+    }
+
+    @Test
+    fun ar04_layoutTableWithImageIsFlowedNotDropped() {
+        // Old HTML often lays pages out with tables; the image must survive.
+        val html = """<table><tr><td>left text</td><td><img src="https://e.com/a.png"></td></tr></table>"""
+        assertEquals("left text|<Image>", render(html))
+    }
+
+    @Test
+    fun ar04_singleColumnTableIsFlowedOneCellPerLine() {
+        assertEquals("one\ntwo", render("<table><tr><td>one</td></tr><tr><td>two</td></tr></table>"))
+    }
+
+    @Test
+    fun ar04_emptyTableProducesNothing() {
+        assertEquals("", render("<table><tr><td></td><td> </td></tr></table>"))
+    }
 }
