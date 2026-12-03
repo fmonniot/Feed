@@ -1,5 +1,10 @@
 package eu.monniot.feed.web.ui.feed
 
+import eu.monniot.feed.shared.util.ICON_MAX_PX
+import eu.monniot.feed.shared.util.decodeHtmlEntities
+import eu.monniot.feed.shared.util.declaredIconSize
+import eu.monniot.feed.shared.util.isTrackingImage
+
 /**
  * Minimal HTML allowlist sanitizer for article body content.
  *
@@ -20,7 +25,8 @@ package eu.monniot.feed.web.ui.feed
  *    `mailto:` and `tel:` are kept too (without `target`). Relative URLs are resolved against `baseUrl` (the article's URL) when given.
  *  - <img src>: permits http:, https:, protocol-relative (//), relative URLs
  *    (no scheme), and data:image/ (embedded images). Everything else is
- *    rejected and the src dropped.
+ *    rejected and the whole image dropped. Relative URLs are resolved against `baseUrl`.
+ *    Tracking pixels are dropped too.
  *
  * Attribute values are normalised before scheme-checking: ASCII control
  * characters (U+0000–U+001F) are stripped and the result is trimmed, matching
@@ -198,6 +204,7 @@ private fun rewriteTags(html: String, ctx: SanitizeContext): String {
             // <center> is deprecated markup for a centred block: keep the effect, drop the tag.
             tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\"${idAttr(tag, attrs, ctx)}>"
             tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table${idAttr(tag, attrs, ctx)}>"
+            tag == "img" && !closing -> sanitizeImg(attrs, ctx)
             closing -> "</$tag>"
             else -> {
                 val cleanedAttrs = buildAllowedAttributes(tag, attrs, ctx)
@@ -228,18 +235,6 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
                 parts += "href=\"${escapeAttr(resolveRelativeHref(href, ctx.baseUrl))}\""
                 parts += "rel=\"noopener noreferrer\""
                 parts += "target=\"_blank\""
-            }
-        }
-        "img" -> {
-            val src = extractAttr(rawAttrs, "src")
-            val alt = extractAttr(rawAttrs, "alt") ?: ""
-            if (src != null && isAllowedSrc(src)) {
-                // A relative `src` (`/blog/images/x.png`, `images/x.webp`) is resolved against the
-                // article's URL, like links (AR-12); absolute, protocol-relative and data: URLs stay.
-                parts += "src=\"${escapeAttr(resolveRelativeHref(src, ctx.baseUrl))}\""
-                parts += "alt=\"${escapeAttr(alt)}\""
-                // Constrain image size
-                parts += "style=\"max-width:100%;height:auto\""
             }
         }
         "ol" -> {
@@ -277,6 +272,37 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
     anchorIdFor(tag, rawAttrs, ctx)?.let { parts += "id=\"$ANCHOR_ID_PREFIX$it\"" }
 
     return parts.joinToString(" ")
+}
+
+/**
+ * Rebuilds an `<img>` from its safe parts only, or returns an empty string when there is nothing
+ * safe and worth showing to emit:
+ *  - `src` is entity-decoded, checked against [isAllowedSrc], and a relative one is resolved against
+ *    the article's URL (AR-12);
+ *  - tracking pixels (declared 1x1, or a known stat endpoint) are dropped, so the page is never
+ *    requested (AR-13);
+ *  - `alt` is kept; an icon-sized image (declared at most [ICON_MAX_PX] px) keeps its declared size
+ *    instead of being laid out at its natural size, everything else is only capped to the column
+ *    width (AR-13).
+ * A dropped image that an in-page link points at still leaves its anchor behind (AR-09).
+ */
+private fun sanitizeImg(rawAttrs: String, ctx: SanitizeContext): String {
+    val attrs = parseAttributes(rawAttrs)
+    fun attr(name: String): String? = attrs.firstOrNull { it.first == name }?.second
+    val decodedSrc = attr("src")?.let { normalizeUrlForCheck(decodeHtmlEntities(it)) }
+    if (decodedSrc.isNullOrEmpty() || !isAllowedSrc(decodedSrc)) return anchorMarker(rawAttrs, ctx)
+    val src = resolveRelativeHref(decodedSrc, ctx.baseUrl)
+    if (isTrackingImage(src, attr("width"), attr("height"))) return anchorMarker(rawAttrs, ctx)
+
+    val alt = decodeHtmlEntities(attr("alt") ?: "")
+    val icon = declaredIconSize(attr("width"), attr("height"))
+    val style = when {
+        icon == null -> "max-width:100%;height:auto"
+        icon.width != null && icon.height != null -> "max-width:100%;width:${icon.width}px;height:${icon.height}px"
+        icon.width != null -> "max-width:100%;width:${icon.width}px;height:auto"
+        else -> "max-width:100%;width:auto;height:${icon.height}px"
+    }
+    return "<img src=\"${escapeAttr(src)}\" alt=\"${escapeAttr(alt)}\" style=\"$style\"${idAttr("img", rawAttrs, ctx)}>"
 }
 
 /**

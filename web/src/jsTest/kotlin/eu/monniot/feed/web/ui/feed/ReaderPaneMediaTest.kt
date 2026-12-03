@@ -90,4 +90,89 @@ class ReaderPaneMediaTest {
         assertNotNull(img)
         assertEquals("https://brooker.co.za/blog/images/x.png", img.getAttribute("src"))
     }
+
+    // -------------------------------------------------------------------------
+    // AR-13 — tracking pixels and tiny images
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar13_mediumStatPixelIsDropped() {
+        // Netflix / Medium shape. Was: loaded (the server learns the article was read).
+        val html = """<p>Text</p><img src="https://medium.com/_/stat?event=post.clientViewed&amp;referrerSource=full_rss&amp;postId=abc" width="1" height="1" alt="">"""
+        val result = sanitizeHtml(html, articleUrl)
+        assertEquals("<p>Text</p>", result)
+    }
+
+    @Test
+    fun ar13_oneByOneAndKnownStatPixelsAreDroppedWhateverTheirMarkup() {
+        for (img in listOf(
+            """<img src="https://example.com/p.gif" width="1" height="1">""",
+            """<img src="https://example.com/p.gif" height="1" style="border:0">""",
+            """<img src="https://example.com/p.gif" width="2px">""",
+            """<img src="https://medium.com/_/stat?event=post.clientViewed">""",
+            """<img src="http://feeds.feedburner.com/~r/Blog/~4/xyz" alt="">""",
+            """<img src="/p.gif" width="1" height="1">""",
+        )) {
+            assertEquals("", sanitizeHtml(img, articleUrl), img)
+        }
+    }
+
+    @Test
+    fun ar13_realImagesAreKept() {
+        assertEquals(1, dom("""<img src="https://example.com/photo.jpg" width="800" height="600">""").querySelectorAll("img").length)
+        assertEquals(1, dom("""<img src="https://example.com/photo.jpg" width="100%" height="auto">""").querySelectorAll("img").length)
+        assertEquals(1, dom("""<img src="https://medium.com/max/1200/photo.png">""").querySelectorAll("img").length)
+    }
+
+    @Test
+    fun ar13_largeImagesAreOnlyCappedToTheColumnWidth() {
+        val result = sanitizeHtml("""<img src="https://example.com/photo.jpg" width="800" height="600" alt="p">""")
+        assertEquals("""<img src="https://example.com/photo.jpg" alt="p" style="max-width:100%;height:auto">""", result)
+    }
+
+    @Test
+    fun ar13_smallDeclaredIconsKeepTheirDeclaredSize() {
+        // AddToAny share icon shape (Please Listen to Me).
+        val icon = dom("""<img src="https://static.addtoany.com/buttons/a2a.png" width="32" height="32" alt="Share" class="x" onload="evil()">""").querySelector("img")
+        assertNotNull(icon)
+        val style = icon.getAttribute("style") ?: ""
+        assertTrue(style.contains("width:32px") && style.contains("height:32px"), style)
+        assertTrue(style.contains("max-width:100%"), style)
+        assertNull(icon.getAttribute("onload"))
+        assertNull(icon.getAttribute("width"))
+        // One side only.
+        assertTrue(sanitizeHtml("""<img src="https://e.com/i.png" width="16px">""").contains("width:16px;height:auto"))
+        assertTrue(sanitizeHtml("""<img src="https://e.com/i.png" height="24">""").contains("width:auto;height:24px"))
+    }
+
+    @Test
+    fun ar13_dimensionsCannotInjectMarkup() {
+        val result = sanitizeHtml("""<img src="https://e.com/i.png" width='32" onerror="alert(1)' height="32">""")
+        assertFalse(result.contains("onerror"), result)
+        assertFalse(result.contains("alert"), result)
+    }
+
+    @Test
+    fun ar13_srcEntitiesAreDecodedSoQueryStringsSurvive() {
+        // `&amp;` in a src is how every serializer writes a query string. Was: double-escaped to `&amp;amp;`.
+        assertEquals(
+            "https://cdn.example.com/i.png?w=1&h=2",
+            imgSrc("""<img src="https://cdn.example.com/i.png?w=1&amp;h=2">"""),
+        )
+    }
+
+    @Test
+    fun ar13_entityEncodedJavascriptSrcIsStillBlocked() {
+        // Decoding happens before the scheme check, so the spelling cannot hide the scheme.
+        assertNull(imgSrc("""<img src="&#106;avascript:alert(1)">"""))
+        assertNull(imgSrc("""<img src="java&#9;script:alert(1)">"""))
+        assertEquals("", sanitizeHtml("""<img src="javascript:alert(1)">""", articleUrl))
+    }
+
+    @Test
+    fun ar13_aDroppedImageThatIsALinkTargetKeepsItsAnchor() {
+        val result = sanitizeHtml("""<p><a href="#px">x</a></p><img id="px" src="https://example.com/p.gif" width="1" height="1">""")
+        assertTrue(result.contains("""<a id="${ANCHOR_ID_PREFIX}px"></a>"""), result)
+        assertFalse(result.contains("<img"), result)
+    }
 }

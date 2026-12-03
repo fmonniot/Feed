@@ -75,11 +75,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.monniot.feed.shared.ArticleItem
+import eu.monniot.feed.shared.util.DeclaredSize
+import eu.monniot.feed.shared.util.ICON_MAX_PX
+import eu.monniot.feed.shared.util.declaredIconSize
+import eu.monniot.feed.shared.util.inlineImageSize
+import eu.monniot.feed.shared.util.isTrackingImage
 import eu.monniot.feed.ui.theme.ButtonSize
 import eu.monniot.feed.ui.theme.FeedTone
 import eu.monniot.feed.ui.theme.FeedTheme
@@ -118,7 +124,17 @@ sealed class ContentSegment {
         val annotatedString: AnnotatedString,
         val anchors: Map<String, Int> = emptyMap(),
     ) : ContentSegment()
-    data class Image(val src: String, val alt: String) : ContentSegment()
+
+    /**
+     * An image. [width] / [height] are the declared size (dp) of an icon-sized image
+     * (<= [ICON_MAX_PX] px, AR-13), which is shown at that size instead of the column width.
+     */
+    data class Image(
+        val src: String,
+        val alt: String,
+        val width: Int? = null,
+        val height: Int? = null,
+    ) : ContentSegment()
 
     /**
      * A data table (AR-04). Rows are padded to [columns] grid columns, so the renderer can lay
@@ -562,10 +578,10 @@ private fun convertHtml(
         }
     }
 
-    fun emitImage(src: String, alt: String) {
+    fun emitImage(src: String, alt: String, width: Int? = null, height: Int? = null) {
         if (src.isNotBlank()) {
             flushText()
-            segments.add(ContentSegment.Image(src = src, alt = alt))
+            segments.add(ContentSegment.Image(src = src, alt = alt, width = width, height = height))
         }
     }
 
@@ -644,7 +660,11 @@ private fun convertHtml(
                     // drop it, as it did before the base URI was introduced.
                     val rawSrc = node.attr("src")
                     val src = if (rawSrc.isBlank()) rawSrc else node.absUrl("src").ifBlank { rawSrc }
-                    emitImage(src = src, alt = node.attr("alt"))
+                    // Tracking pixels (1x1, or a known stat endpoint) are not images (AR-13).
+                    if (!isTrackingImage(src, node.attr("width"), node.attr("height"))) {
+                        val icon = declaredIconSize(node.attr("width"), node.attr("height"))
+                        emitImage(src = src, alt = node.attr("alt"), width = icon?.width, height = icon?.height)
+                    }
                 }
                 "p" -> {
                     startBlock(2)
@@ -932,6 +952,9 @@ val READER_TEXT_COLUMN_MAX_WIDTH: Dp = 600.dp
 /** Test tag on the (possibly capped) text column inside the reader's scrolling body. */
 const val READER_TEXT_COLUMN_TAG = "reader_text_column"
 
+/** Test tag on a rendered article image (AR-13). */
+const val READER_IMAGE_TAG = "reader_image"
+
 /** Test tag on a rendered `<hr>` divider. */
 const val READER_DIVIDER_TAG = "reader_divider"
 
@@ -1212,16 +1235,7 @@ fun ReaderScreen(
                                     color = colors.border,
                                 )
                             }
-                            is ContentSegment.Image -> {
-                                AsyncImage(
-                                    model = segment.src,
-                                    contentDescription = segment.alt.ifBlank { null },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    contentScale = ContentScale.FillWidth,
-                                )
-                            }
+                            is ContentSegment.Image -> ReaderImage(segment)
                         }
                     }
                 }
@@ -1284,6 +1298,36 @@ fun ReaderScreen(
             )
         }
     }
+}
+
+/**
+ * An article image. A normal image fills the column; an icon (declared <= [ICON_MAX_PX] px, or
+ * measuring that once loaded) keeps its own size at the start of the line instead of being blown
+ * up to the column width (AR-13).
+ */
+@Composable
+internal fun ReaderImage(segment: ContentSegment.Image) {
+    var natural by remember(segment.src) { mutableStateOf<IntSize?>(null) }
+    val icon = inlineImageSize(DeclaredSize(segment.width, segment.height), natural?.width, natural?.height)
+    val sizeModifier = when {
+        icon == null -> Modifier.fillMaxWidth().padding(vertical = 12.dp)
+        icon.width != null && icon.height != null -> Modifier.padding(vertical = 4.dp).size(icon.width!!.dp, icon.height!!.dp)
+        icon.width != null -> Modifier.padding(vertical = 4.dp).width(icon.width!!.dp)
+        else -> Modifier.padding(vertical = 4.dp).height(icon.height!!.dp)
+    }
+    AsyncImage(
+        model = segment.src,
+        contentDescription = segment.alt.ifBlank { null },
+        modifier = sizeModifier.testTag(READER_IMAGE_TAG),
+        contentScale = when {
+            icon == null -> ContentScale.FillWidth
+            icon.width != null && icon.height != null -> ContentScale.Fit
+            icon.width != null -> ContentScale.FillWidth
+            else -> ContentScale.FillHeight
+        },
+        alignment = Alignment.CenterStart,
+        onSuccess = { state -> natural = IntSize(state.result.image.width, state.result.image.height) },
+    )
 }
 
 // ---------------------------------------------------------------------------

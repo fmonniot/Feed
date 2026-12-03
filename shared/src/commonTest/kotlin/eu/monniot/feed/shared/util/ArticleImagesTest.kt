@@ -1,0 +1,100 @@
+package eu.monniot.feed.shared.util
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Pure image helpers shared by both readers (spec/ARTICLE_RENDERING_CASES.md, AR-13 and AR-15). */
+class ArticleImagesTest {
+
+    // ---- AR-13: tracking pixels and icons ----
+
+    @Test
+    fun ar13_parseImageDimensionAcceptsPlainAndPxValuesOnly() {
+        assertEquals(1, parseImageDimension("1"))
+        assertEquals(32, parseImageDimension(" 32 "))
+        assertEquals(32, parseImageDimension("32px"))
+        assertEquals(32, parseImageDimension("32PX"))
+        assertNull(parseImageDimension("50%"))
+        assertNull(parseImageDimension("auto"))
+        assertNull(parseImageDimension(""))
+        assertNull(parseImageDimension(null))
+        assertNull(parseImageDimension("-1"))
+        assertNull(parseImageDimension("1.5"))
+        assertNull(parseImageDimension("9999999999"))
+    }
+
+    @Test
+    fun ar13_oneByOneImageIsATrackingPixel() {
+        assertTrue(isTrackingImage("https://example.com/p.gif", "1", "1"))
+        assertTrue(isTrackingImage("https://example.com/p.gif", "2", "2"))
+        assertTrue(isTrackingImage("https://example.com/p.gif", "0", "0"))
+        // Either side is enough: a 1px-tall spacer, a 1px-wide spacer.
+        assertTrue(isTrackingImage("https://example.com/p.gif", "800", "1"))
+        assertTrue(isTrackingImage("https://example.com/p.gif", null, "1px"))
+        assertFalse(isTrackingImage("https://example.com/p.gif", "3", "3"))
+        assertFalse(isTrackingImage("https://example.com/p.gif", null, null))
+        assertFalse(isTrackingImage("https://example.com/p.gif", "100%", "auto"))
+    }
+
+    @Test
+    fun ar13_knownStatEndpointsAreTrackersWhateverTheirDeclaredSize() {
+        // Netflix / Medium shape.
+        assertTrue(isTrackingImage("https://medium.com/_/stat?event=post.clientViewed&referrerSource=full_rss&postId=abc", null, null))
+        assertTrue(isKnownTrackerUrl("https://pixel.wp.com/b.gif?v=wpcom"))
+        assertTrue(isKnownTrackerUrl("//stats.wp.com/g.gif?blog=1"))
+        assertTrue(isKnownTrackerUrl("http://feeds.feedburner.com/~r/Blog/~4/AbCdEf"))
+        assertTrue(isKnownTrackerUrl("https://www.google-analytics.com/collect?v=1"))
+        assertTrue(isKnownTrackerUrl("https://www.facebook.com/tr?id=1&ev=PageView"))
+    }
+
+    @Test
+    fun ar13_ordinaryImagesAreNotTrackers() {
+        assertFalse(isKnownTrackerUrl("https://medium.com/max/1200/photo.png"))
+        assertFalse(isKnownTrackerUrl("https://cdn-images-1.medium.com/max/1200/photo.png"))
+        assertFalse(isKnownTrackerUrl("https://example.com/medium.com/_/stat"))
+        assertFalse(isKnownTrackerUrl("https://notmedium.com/_/stat"))
+        assertFalse(isKnownTrackerUrl("https://feeds.feedburner.com/~ff/Blog?d=yIl2AUoC8zA"))
+        assertFalse(isKnownTrackerUrl("/relative/stat.gif"))
+    }
+
+    @Test
+    fun ar13_declaredIconSizeKeepsSmallDeclaredSizesOnly() {
+        // AddToAny share icon shape.
+        assertEquals(DeclaredSize(32, 32), declaredIconSize("32", "32"))
+        assertEquals(DeclaredSize(16, null), declaredIconSize("16px", null))
+        assertEquals(DeclaredSize(null, 24), declaredIconSize(null, "24"))
+        assertEquals(DeclaredSize(64, 64), declaredIconSize("64", "64"))
+        assertNull(declaredIconSize("65", "65"))
+        assertNull(declaredIconSize("32", "400"))
+        assertNull(declaredIconSize("800", null))
+        assertNull(declaredIconSize(null, null))
+        assertNull(declaredIconSize("100%", null))
+    }
+
+    @Test
+    fun ar13_inlineImageSizePrefersTheDeclaredSizeThenTheNaturalSizeOfSmallImages() {
+        assertEquals(DeclaredSize(32, 32), inlineImageSize(DeclaredSize(32, 32), 512, 512))
+        assertEquals(DeclaredSize(48, 20), inlineImageSize(null, 48, 20))
+        // A normal image, or one whose size is not known yet, fills the column.
+        assertNull(inlineImageSize(null, 800, 600))
+        assertNull(inlineImageSize(null, 64, 600))
+        assertNull(inlineImageSize(null, null, null))
+        assertNull(inlineImageSize(DeclaredSize(null, null), null, 20))
+    }
+
+    @Test
+    fun ar13_decodeHtmlEntitiesDecodesCommonReferencesAndLeavesTheRest() {
+        assertEquals("a=1&b=2", decodeHtmlEntities("a=1&amp;b=2"))
+        assertEquals("\"it's\" – ok…", decodeHtmlEntities("&quot;it&#39;s&quot; &ndash; ok&hellip;"))
+        assertEquals("’", decodeHtmlEntities("&#8217;"))
+        assertEquals("’", decodeHtmlEntities("&#x2019;"))
+        assertEquals("😀", decodeHtmlEntities("&#x1F600;"))
+        assertEquals("&bogus; &#0; & x", decodeHtmlEntities("&bogus; &#0; & x"))
+        // One pass only: an encoded ampersand does not turn the following text into a reference.
+        assertEquals("&lt;", decodeHtmlEntities("&amp;lt;"))
+        assertEquals("javascript:x", decodeHtmlEntities("&#106;avascript:x"))
+    }
+}
