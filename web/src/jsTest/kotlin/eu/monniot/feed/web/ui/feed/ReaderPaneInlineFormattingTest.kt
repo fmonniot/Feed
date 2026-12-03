@@ -242,4 +242,60 @@ class ReaderPaneInlineFormattingTest {
         val link = host.querySelector("[data-reader-body] a")
         assertEquals("https://blog.example.com/about", link?.getAttribute("href"))
     }
+
+    // -------------------------------------------------------------------------
+    // AR-11 — mailto: and tel: links
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar11_mailtoLinkKeepsItsHref() {
+        // Let's Encrypt / The Third Bit shape. Was: the href was dropped and the address became plain text.
+        val result = sanitizeHtml("""<p>Mail <a href="mailto:support@example.org?subject=Hi%20there">us</a>.</p>""")
+        assertEquals(
+            """<p>Mail <a href="mailto:support@example.org?subject=Hi%20there" rel="noopener noreferrer">us</a>.</p>""",
+            result,
+        )
+    }
+
+    @Test
+    fun ar11_telLinkKeepsItsHref() {
+        assertEquals(
+            """<a href="tel:+15551234567" rel="noopener noreferrer">call</a>""",
+            sanitizeHtml("""<a href="tel:+15551234567">call</a>"""),
+        )
+    }
+
+    @Test
+    fun ar11_mailAndTelAreCaseInsensitiveAndNotOpenedInANewTab() {
+        val result = sanitizeHtml("""<a href=" MAILTO:a@b.org">x</a>""")
+        assertTrue(result.contains("""href="MAILTO:a@b.org""""), result)
+        assertFalse(result.contains("target"), "mail links must not open a blank tab: $result")
+    }
+
+    @Test
+    fun ar11_emptyMailtoAndTelAreDropped() {
+        assertEquals("<a>x</a>", sanitizeHtml("""<a href="mailto:">x</a>"""))
+        assertEquals("<a>x</a>", sanitizeHtml("""<a href="tel:">x</a>"""))
+    }
+
+    @Test
+    fun ar11_mailtoAttributeCannotBreakOut() {
+        val result = sanitizeHtml("""<a href='mailto:a@b.org" onclick="alert(1)'>x</a>""")
+        assertFalse(result.contains("onclick=\"alert"), result)
+    }
+
+    @Test
+    fun ar11_otherSchemesAreStillRejected() {
+        for (bad in listOf("javascript:alert(1)", "data:text/html,x", "vbscript:x", "ftp://example.com/x", "file:///etc/passwd", "sms:+1555", "mailto-evil:x")) {
+            assertEquals("<a>x</a>", sanitizeHtml("""<a href="$bad">x</a>"""), "$bad must be dropped")
+        }
+    }
+
+    @Test
+    fun ar11_mailtoIsNotResolvedAgainstTheArticleUrl() {
+        assertEquals(
+            """<a href="mailto:a@b.org" rel="noopener noreferrer">x</a>""",
+            sanitizeHtml("""<a href="mailto:a@b.org">x</a>""", "https://blog.example.com/p/"),
+        )
+    }
 }

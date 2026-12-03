@@ -271,4 +271,19 @@ class ReaderInlineFormattingTest {
         // Rust Blog 1437 shape: a typo'd scheme is a (broken) relative link, not an exception.
         assertEquals(1, hrefs("""<p><a href="ttps://github.com/x">a</a></p>""").size)
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-11 — mailto: and tel: links
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar11_mailtoAndTelLinksStayLinksUntouchedByTheBaseUrl() {
+        // Pins what Android already did, now that relative links are resolved (AR-10): a base must not touch them.
+        val html = """<p><a href="mailto:support@example.org?subject=Hi%20there">mail</a> <a href="tel:+15551234567">call</a></p>"""
+        assertEquals(
+            listOf("mailto:support@example.org?subject=Hi%20there", "tel:+15551234567"),
+            hrefs(html, "https://blog.example.com/p/"),
+        )
+        assertEquals(listOf("mailto:support@example.org?subject=Hi%20there", "tel:+15551234567"), hrefs(html, ""))
+    }
 }

@@ -17,7 +17,7 @@ package eu.monniot.feed.web.ui.feed
  *  - <a href>: permits http:, https:, protocol-relative (//), and relative
  *    URLs (no scheme). Everything else — including javascript:, data:,
  *    vbscript:, etc. — is rejected and the href dropped entirely.
- *    Relative URLs are resolved against `baseUrl` (the article's URL) when given.
+ *    `mailto:` and `tel:` are kept too (without `target`). Relative URLs are resolved against `baseUrl` (the article's URL) when given.
  *  - <img src>: permits http:, https:, protocol-relative (//), relative URLs
  *    (no scheme), and data:image/ (embedded images). Everything else is
  *    rejected and the src dropped.
@@ -212,6 +212,10 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
                 // In-page link (AR-09): scrolled to inside the reader, never navigated to, so no
                 // target/rel. Links whose target does not exist are left as plain text.
                 if (fragment in ctx.anchorTargets) parts += "href=\"#$ANCHOR_ID_PREFIX$fragment\""
+            } else if (href != null && isMailOrTelHref(href)) {
+                // mailto:/tel: (AR-11) hand over to the mail client / dialer: no new tab.
+                parts += "href=\"${escapeAttr(normalizeUrlForCheck(href))}\""
+                parts += "rel=\"noopener noreferrer\""
             } else if (href != null && isAllowedHref(href)) {
                 parts += "href=\"${escapeAttr(resolveRelativeHref(href, ctx.baseUrl))}\""
                 parts += "rel=\"noopener noreferrer\""
@@ -405,6 +409,13 @@ private fun parseAttributes(raw: String): List<Pair<String, String>> {
  */
 private fun normalizeUrlForCheck(value: String): String =
     value.filter { it.code > 0x1F && it.code != 0x7F }.trim()
+
+/** `mailto:` and `tel:` links, the only non-web schemes an `<a href>` may keep (AR-11). */
+private fun isMailOrTelHref(raw: String): Boolean {
+    val lower = normalizeUrlForCheck(raw).lowercase()
+    return (lower.startsWith("mailto:") && lower.length > "mailto:".length) ||
+        (lower.startsWith("tel:") && lower.length > "tel:".length)
+}
 
 /**
  * Returns true if the href value is safe for an <a> element.
