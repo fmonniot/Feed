@@ -31,6 +31,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -108,6 +109,9 @@ sealed class ContentSegment {
      * images or other tables) are linearized into [Text] segments instead.
      */
     data class Table(val rows: List<List<TableCell>>, val columns: Int) : ContentSegment()
+
+    /** A thematic break (`<hr>`), drawn as a horizontal rule (AR-05). */
+    data object Divider : ContentSegment()
 }
 
 /** One `<th>`/`<td>` of a [ContentSegment.Table]; [colSpan] grid columns wide. */
@@ -170,7 +174,7 @@ private val BULLETS = listOf("•", "◦", "▪")
  * `display: block` with no margin): `<div>first</div><div>second</div>` reads as
  * two lines, not `firstsecond` (AR-01).
  */
-private val LINE_BLOCK_TAGS = setOf("div", "center", "dt", "dd", "summary", "address")
+private val LINE_BLOCK_TAGS = setOf("div", "center", "dd", "address")
 
 /**
  * Block containers that are separated from their neighbours by a paragraph gap
@@ -476,6 +480,18 @@ fun htmlToContentSegments(
                     pendingNl += 2
                 }
                 "br" -> appendText("\n")
+                "hr" -> {
+                    flushText()
+                    segments.add(ContentSegment.Divider)
+                }
+                "dt", "summary" -> {
+                    // Term / disclosure heading: its own line, emphasised.
+                    startBlock(1)
+                    withStyleScope(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                        node.childNodes().forEach { appendNode(it) }
+                    }
+                    ensureBreak(1)
+                }
                 "h1" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = H1_FONT_SIZE)) { node.childNodes().forEach { appendNode(it) } }
                 "h2" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)) { node.childNodes().forEach { appendNode(it) } }
                 "h3" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { node.childNodes().forEach { appendNode(it) } }
@@ -695,6 +711,9 @@ val READER_TEXT_COLUMN_MAX_WIDTH: Dp = 600.dp
 
 /** Test tag on the (possibly capped) text column inside the reader's scrolling body. */
 const val READER_TEXT_COLUMN_TAG = "reader_text_column"
+
+/** Test tag on a rendered `<hr>` divider. */
+const val READER_DIVIDER_TAG = "reader_divider"
 
 /** Test tag on the reader's top bar. */
 const val READER_TOP_BAR_TAG = "reader_top_bar"
@@ -931,6 +950,15 @@ fun ReaderScreen(
                                 table = segment,
                                 fontSize = fontSize,
                                 modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                        }
+                        is ContentSegment.Divider -> {
+                            HorizontalDivider(
+                                modifier = Modifier
+                                    .padding(vertical = 16.dp)
+                                    .testTag(READER_DIVIDER_TAG),
+                                thickness = 1.dp,
+                                color = colors.border,
                             )
                         }
                         is ContentSegment.Image -> {

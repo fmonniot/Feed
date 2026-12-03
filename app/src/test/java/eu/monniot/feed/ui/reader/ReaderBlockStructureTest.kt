@@ -301,4 +301,64 @@ class ReaderBlockStructureTest {
     fun ar04_emptyTableProducesNothing() {
         assertEquals("", render("<table><tr><td></td><td> </td></tr></table>"))
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-05 — hr, figcaption, dl, details, center/font, custom tags, noscript
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar05_hrIsADividerSegmentBetweenTheTexts() {
+        val segs = segments("<p>a</p><hr><p>b</p>")
+        assertEquals(
+            listOf("Text", "Divider", "Text"),
+            segs.map { if (it is ContentSegment.Divider) "Divider" else it::class.simpleName },
+        )
+        assertEquals("a", (segs[0] as ContentSegment.Text).annotatedString.text)
+        assertEquals("b", (segs[2] as ContentSegment.Text).annotatedString.text)
+    }
+
+    @Test
+    fun ar05_hrInsideADivWithTextAroundIt() {
+        assertEquals("one|<Divider>|two", render("<div>one<hr/>two</div>"))
+    }
+
+    @Test
+    fun ar05_figcaptionIsNotGluedToTheNextText() {
+        // Was: "Caption herenext"
+        assertEquals("Caption here\n\nnext", render("<figcaption>Caption here</figcaption>next"))
+    }
+
+    @Test
+    fun ar05_definitionListPutsTermAndDefinitionOnSeparateLines() {
+        // Was: "TermDef"
+        val text = firstText("<dl><dt>Term</dt><dd>Def</dd><dt>Two</dt><dd>Def two</dd></dl>")
+        assertEquals("Term\nDef\nTwo\nDef two", text.text)
+        assertEquals(true, text.spanStyles.any { it.item.fontWeight?.weight == 600 && it.start == 0 && it.end == 4 })
+    }
+
+    @Test
+    fun ar05_detailsSummaryAndBodyAreSeparated() {
+        // Was: "ClickHidden stuffafter"; the body is shown expanded (no disclosure on Android).
+        val text = firstText("<details><summary>Click</summary>Hidden stuff</details>after")
+        assertEquals("Click\nHidden stuff\n\nafter", text.text)
+        assertEquals(true, text.spanStyles.any { it.item.fontWeight?.weight == 600 && it.end == "Click".length })
+    }
+
+    @Test
+    fun ar05_centerBreaksFromFollowingText() {
+        // Was: "cfafter"
+        assertEquals("cf\nafter", render("<center>c<font>f</font></center>after"))
+    }
+
+    @Test
+    fun ar05_customTagsRenderTheirChildren() {
+        assertEquals("a b c", render("""<read-more>a</read-more> <data-lsp lsp="x">b</data-lsp> <name content="IMG">c</name>"""))
+    }
+
+    @Test
+    fun ar05_noscriptFallbackStaysVisible() {
+        // Decision: we never run scripts, so the <noscript> fallback is what a script-less
+        // browser shows; keep rendering it (Rust Blog 15586).
+        assertEquals("before\n\nNOSCRIPT TEXT", render("<p>before</p><noscript>NOSCRIPT TEXT</noscript>"))
+    }
 }

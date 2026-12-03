@@ -167,4 +167,42 @@ class ReaderPaneBlockStructureTest {
     fun ar04_tableTagsInsidePreAreFlattened() {
         assertEquals("<pre>a\n</pre>", sanitizeHtml("<pre><table><tr><td>a</td></tr></table></pre>"))
     }
+
+    // -------------------------------------------------------------------------
+    // AR-05 — hr, figcaption, dl, details, center/font, custom tags, noscript
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar05_hrIsKept() {
+        assertEquals("<p>a</p><hr><p>b</p>", sanitizeHtml("<p>a</p><hr/><p>b</p>"))
+        assertEquals("<hr>", sanitizeHtml("""<hr class="x" onclick="y()">"""))
+    }
+
+    @Test
+    fun ar05_figureCaptionDefinitionListAndDetailsAreKept() {
+        val input = "<figure><img src=\"https://e.com/a.png\" alt=\"\"><figcaption>Cap</figcaption></figure>" +
+            "<dl><dt>Term</dt><dd>Def</dd></dl><details><summary>Click</summary>Hidden</details>"
+        val result = sanitizeHtml(input)
+        assertTrue(result.contains("<figcaption>Cap</figcaption>"), result)
+        assertTrue(result.contains("<dl><dt>Term</dt><dd>Def</dd></dl>"), result)
+        assertTrue(result.contains("<details><summary>Click</summary>Hidden</details>"), result)
+    }
+
+    @Test
+    fun ar05_detailsKeepsOpenAttributeOnly() {
+        assertEquals("<details open><summary>s</summary>b</details>", sanitizeHtml("""<details open class="x"><summary>s</summary>b</details>"""))
+    }
+
+    @Test
+    fun ar05_centerBecomesACenteredBlockAndFontIsTransparent() {
+        assertEquals(
+            "<div style=\"text-align:center\">c f</div>after",
+            sanitizeHtml("""<center>c <font color="red">f</font></center>after"""),
+        )
+    }
+
+    @Test
+    fun ar05_customTagsAndNoscriptKeepTheirText() {
+        assertEquals("a b c", sanitizeHtml("""<read-more>a</read-more> <name content="IMG">b</name> <noscript>c</noscript>"""))
+    }
 }

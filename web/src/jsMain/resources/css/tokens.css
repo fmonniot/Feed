@@ -277,3 +277,21 @@
   padding: 0 0 6px;
   text-align: left;
 }
+
+/* Figures, rules, definition lists, disclosure widgets (AR-05). */
+[data-reader-body] figure { margin: 1em 0; }
+[data-reader-body] figure img { display: block; margin: 0 auto; }
+[data-reader-body] figcaption {
+  font-family: var(--feed-font-sans);
+  font-size: 0.8em;
+  color: var(--feed-ink3);
+  margin-top: 0.4em;
+}
+[data-reader-body] hr {
+  border: 0;
+  border-top: 1px solid var(--feed-border);
+  margin: 1.5em 0;
+}
+[data-reader-body] dt { font-weight: 600; }
+[data-reader-body] dd { margin: 0 0 0.5em 1.5em; }
+[data-reader-body] summary { font-weight: 600; cursor: pointer; }

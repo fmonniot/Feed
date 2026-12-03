@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.ui.theme.FeedTheme
 import org.junit.Rule
 import org.junit.Test
@@ -14,12 +15,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * AR-04: [ReaderTable] shows every cell of a [ContentSegment.Table]. Cell text is the
- * assertion; the grid's look (borders, header fill, horizontal scroll) is manual verification.
+ * Compose-level checks for the block segments of spec/ARTICLE_RENDERING_CASES.md category A:
+ * [ReaderTable] shows every cell of a [ContentSegment.Table] (AR-04) and the reader draws a rule
+ * for `<hr>` (AR-05). The look (borders, header fill, scrolling, rule colour) is manual verification.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class ReaderTableTest {
+class ReaderBlockRenderTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
@@ -35,5 +37,19 @@ class ReaderTableTest {
 
         composeTestRule.onNodeWithTag(READER_TABLE_TAG).assertIsDisplayed()
         listOf("go", "c++", "1", "2").forEach { composeTestRule.onNodeWithText(it).assertIsDisplayed() }
+    }
+
+    @Test
+    fun ar05_hrIsDrawnAsADividerBetweenTheParagraphs() {
+        val article = ArticleItem(
+            id = "1", title = "T", description = "<p>above</p><hr><p>below</p>", pubDate = "1h",
+            source = "feed", url = "https://example.com/a", feedTitle = "F", excerpt = "x", minutesToRead = 1,
+        )
+
+        composeTestRule.setContent { FeedTheme { ReaderScreen(article = article, fontSize = 18, onBack = {}) } }
+
+        composeTestRule.onNodeWithText("above").assertExists()
+        composeTestRule.onNodeWithTag(READER_DIVIDER_TAG).assertExists()
+        composeTestRule.onNodeWithText("below").assertExists()
     }
 }

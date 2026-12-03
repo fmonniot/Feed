@@ -89,6 +89,7 @@ private fun stripTagWithContent(html: String, tagName: String): String {
 private val BLOCK_CONTAINER_TAGS = setOf(
     "div", "section", "article", "header", "footer", "nav", "aside", "main",
     "figure", "figcaption", "details", "summary", "dl", "dt", "dd", "address",
+    "center",
 )
 
 /**
@@ -101,7 +102,7 @@ private val TABLE_TAGS = setOf("table", "thead", "tbody", "tfoot", "tr", "th", "
 private val ALLOWED_TAGS = setOf(
     "p", "a", "strong", "em", "blockquote", "ul", "ol", "li", "img",
     "h1", "h2", "h3", "h4", "h5", "h6",
-    "br", "pre", "code", "samp", "kbd",
+    "br", "hr", "pre", "code", "samp", "kbd",
 ) + BLOCK_CONTAINER_TAGS + TABLE_TAGS
 
 /**
@@ -129,6 +130,8 @@ private fun rewriteTags(html: String): String {
             tag !in ALLOWED_TAGS -> ""
             preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else ""
             preDepth > 0 && tag in TABLE_TAGS -> ""
+            // <center> is deprecated markup for a centred block: keep the effect, drop the tag.
+            tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\">"
             tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table>"
             closing -> "</$tag>"
             else -> {
@@ -170,6 +173,10 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String): String {
             }
             extractAttr(rawAttrs, "type")?.trim()?.takeIf { it in setOf("1", "a", "A", "i", "I") }
                 ?.let { parts += "type=\"$it\"" }
+        }
+        "details" -> {
+            // Expanded by default when the author said so; the reader can still toggle it.
+            if (Regex("""(?:^|\s)open(?:\s|=|$)""", RegexOption.IGNORE_CASE).containsMatchIn(rawAttrs)) parts += "open"
         }
         "th", "td" -> {
             extractAttr(rawAttrs, "colspan")?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
