@@ -405,6 +405,9 @@ private fun convertHtml(
     // Hidden content (display:none, hidden, aria-hidden) is not shown, subtree included (AR-14).
     doc.body().select("*").filter { it !== doc.body() && isHiddenElement(it) }.forEach { it.remove() }
     // Strip disallowed elements entirely
+    // MathML (KaTeX output) carries the TeX source in <annotation>: it is not content, and showing
+    // it next to the rendered formula duplicated every formula ("n2n^2", AR-19).
+    doc.select("annotation, annotation-xml").remove()
     // (<iframe>, <video> and <object> are not dropped silently: each becomes an Embed row below, AR-17.)
     doc.select("script, style").remove()
     // Remove javascript: hrefs (remaining <a> tags are safe)
@@ -723,6 +726,42 @@ private fun convertHtml(
                     val link = embedLink(urlAttr(node, "data"), node.attr("title"), EmbedKind.OBJECT)
                     // No usable URL: the fallback content (a download link, say) is the content.
                     if (link != null) emitEmbed(link) else node.childNodes().forEach { appendNode(it) }
+                }
+                // MathML (AR-19): the visible formula as text. Exponents / indices are raised / lowered,
+                // a fraction reads `a/b`, a variable is italic. Display math is its own paragraph.
+                "math" -> {
+                    val display = node.attr("display").equals("block", ignoreCase = true)
+                    if (display) startBlock(2)
+                    node.childNodes().forEach { appendNode(it) }
+                    if (display) ensureBreak(2)
+                }
+                "msup", "msub", "msubsup" -> {
+                    node.children().forEachIndexed { index, child ->
+                        val raised = (tag == "msup" && index == 1) || (tag == "msubsup" && index == 2)
+                        val lowered = (tag == "msub" && index == 1) || (tag == "msubsup" && index == 1)
+                        if (raised || lowered) {
+                            val shift = if (raised) BaselineShift.Superscript else BaselineShift.Subscript
+                            withStyleScope(SpanStyle(baselineShift = shift, fontSize = SCRIPT_FONT_SIZE)) { appendNode(child) }
+                        } else {
+                            appendNode(child)
+                        }
+                    }
+                }
+                "mfrac" -> node.children().forEachIndexed { index, child ->
+                    if (index == 1) appendText("/")
+                    appendNode(child)
+                }
+                "msqrt" -> {
+                    appendText("\u221A")
+                    node.childNodes().forEach { appendNode(it) }
+                }
+                "mi" -> {
+                    // A single-letter identifier is a variable: italic, as in typeset maths.
+                    if (node.text().trim().length == 1) {
+                        withStyleScope(SpanStyle(fontStyle = FontStyle.Italic)) { node.childNodes().forEach { appendNode(it) } }
+                    } else {
+                        node.childNodes().forEach { appendNode(it) }
+                    }
                 }
                 "p" -> {
                     startBlock(2)

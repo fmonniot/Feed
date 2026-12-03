@@ -54,6 +54,10 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     // Comments (`<!--[if mso]> … <![endif]-->`) are markup we never render, and tags inside one must
     // not be read as real elements by the passes below.
     result = stripComments(result)
+    // MathML (KaTeX output) carries the TeX source in <annotation>: not content, and shown next to
+    // the rendered formula it duplicated every formula ("n2n^2", AR-19).
+    result = stripElementWithContent(result, "annotation-xml")
+    result = stripElementWithContent(result, "annotation")
     // Embeds (`<iframe>`, `<video>`, `<object data>`) are replaced by a placeholder per embed, and by
     // a plain link row once the rest of the document has been rewritten (AR-17). This runs before the
     // script/style strip so an `<iframe srcdoc="<script>…">` goes away whole.
@@ -288,6 +292,74 @@ private fun stripTagWithContent(html: String, tagName: String): String {
 }
 
 /**
+ * Removes every `<[tag]>…</[tag]>` with its content. Unlike [stripTagWithContent] the tag name must
+ * end at a delimiter (`<annotation` does not match `<annotation-xml`) and an element nothing closes
+ * loses only its opening tag, never the rest of the document.
+ */
+private fun stripElementWithContent(html: String, tag: String): String {
+    val lower = asciiLowercase(html)
+    if (!lower.contains("<$tag")) return html
+    val out = StringBuilder()
+    var i = 0
+    while (i < html.length) {
+        val open = findOpenTag(lower, tag, i)
+        if (open < 0) {
+            out.append(html, i, html.length)
+            break
+        }
+        out.append(html, i, open)
+        val tagEnd = findTagEnd(html, open)
+        if (tagEnd < 0) break
+        val close = lower.indexOf("</$tag", tagEnd + 1)
+        val closeEnd = if (close < 0) -1 else html.indexOf('>', close)
+        i = if (closeEnd < 0) tagEnd + 1 else closeEnd + 1
+    }
+    return out.toString()
+}
+
+/**
+ * MathML elements whose nesting is tracked so exponents and indices survive as `<sup>` / `<sub>`
+ * (AR-19). No MathML element is ever emitted: the browser's MathML support (and its mutation-XSS
+ * history) is not part of the allowlist, only the visible text and the sup/sub/`/`/`√` marks.
+ */
+private val MATH_TAGS = setOf(
+    "math", "semantics", "mrow", "mi", "mn", "mo", "mtext", "ms", "mspace", "mstyle", "mpadded", "mphantom",
+    "msup", "msub", "msubsup", "mfrac", "msqrt", "mroot", "munder", "mover", "munderover", "menclose", "merror",
+    "mtable", "mtr", "mtd", "mfenced",
+)
+
+/** An open MathML element: [wrapper] is the `sup` / `sub` it is emitted inside, if any. */
+private class MathFrame(val name: String, val wrapper: String?, var children: Int = 0)
+
+/**
+ * What a MathML tag becomes (AR-19): the second child of `msup` / `msub` is wrapped in `sup` / `sub`
+ * (`msubsup`: sub then sup), the second child of `mfrac` is preceded by a slash, `msqrt` by `√`.
+ * [stack] holds the open MathML elements; the tag itself is never emitted.
+ */
+private fun rewriteMathTag(tag: String, closing: Boolean, attrs: String, stack: ArrayDeque<MathFrame>): String {
+    if (closing) {
+        val at = stack.indexOfLast { it.name == tag }
+        if (at < 0) return ""
+        val out = StringBuilder()
+        while (stack.size > at) stack.removeLast().wrapper?.let { out.append("</").append(it).append('>') }
+        return out.toString()
+    }
+    val parent = stack.lastOrNull()
+    val index = parent?.children ?: 0
+    parent?.let { it.children++ }
+    val wrapper = when (parent?.name) {
+        "msup" -> if (index == 1) "sup" else null
+        "msub" -> if (index == 1) "sub" else null
+        "msubsup" -> when (index) { 1 -> "sub"; 2 -> "sup"; else -> null }
+        else -> null
+    }
+    val prefix = (if (parent?.name == "mfrac" && index == 1) "/" else "") + (if (tag == "msqrt") "\u221A" else "")
+    if (!attrs.trimEnd().endsWith("/")) stack.addLast(MathFrame(tag, wrapper)) // `<mspace/>` has no content or end tag
+    else return (if (wrapper != null) "<$wrapper></$wrapper>" else "") + prefix
+    return (if (wrapper != null) "<$wrapper>" else "") + prefix
+}
+
+/**
  * Block containers kept as real elements so the browser lays them out as blocks
  * (AR-01). They carry no attributes. Inside `<pre>` they are *not* kept: a
  * Blogger-style `<pre><div>line</div></pre>` becomes plain lines (see [rewriteTags]).
@@ -331,6 +403,7 @@ private val ALLOWED_TAGS = setOf(
  */
 private fun rewriteTags(html: String, ctx: SanitizeContext): String {
     var preDepth = 0
+    val mathStack = ArrayDeque<MathFrame>()
     return TAG_PATTERN.replace(html) { match ->
         val closing = match.groupValues[1] == "/"
         val tag = match.groupValues[2].lowercase()
@@ -341,6 +414,7 @@ private fun rewriteTags(html: String, ctx: SanitizeContext): String {
         }
 
         when {
+            tag in MATH_TAGS -> rewriteMathTag(tag, closing, attrs, mathStack)
             // A dropped tag that an in-page link points at (`<span id="fn1">`) leaves an empty
             // anchor behind, so the link still has somewhere to scroll to (AR-09).
             tag !in ALLOWED_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)

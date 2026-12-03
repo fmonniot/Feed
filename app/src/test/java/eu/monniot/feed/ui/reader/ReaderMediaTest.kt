@@ -267,4 +267,57 @@ class ReaderMediaTest {
         assertTrue(table.none { it is ContentSegment.Table })
         assertEquals(1, table.filterIsInstance<ContentSegment.Embed>().size)
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-19 — MathML (KaTeX output)
+    // ---------------------------------------------------------------------------
+
+    private fun plainText(html: String): String =
+        segments(html).filterIsInstance<ContentSegment.Text>().joinToString("\n") { it.annotatedString.text }
+
+    /** James Sinclair's shape: KaTeX's MathML (with the TeX source as an annotation) next to its aria-hidden HTML copy. */
+    private val katex =
+        """<p>The cost is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow>""" +
+            """<mi>O</mi><mo stretchy="false">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow>""" +
+            """<annotation encoding="application/x-tex">O(n^2)</annotation></semantics></math></span>""" +
+            """<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">O</span>(n<span class="msupsub">2</span>)</span></span></span> in the worst case.</p>"""
+
+    @Test
+    fun ar19_theTexAnnotationIsNotShownNextToTheFormula() {
+        // The doc's verified input `…n^2</annotation>` rendered as "n2n^2".
+        assertEquals("The cost is O(n2) in the worst case.", plainText(katex))
+        assertEquals("n2", plainText("""<math><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">n^2</annotation></semantics></math>"""))
+    }
+
+    @Test
+    fun ar19_annotationXmlIsDroppedToo() {
+        val html = """<math><semantics><mi>x</mi><annotation-xml encoding="application/xhtml+xml"><p>x as html</p></annotation-xml></semantics></math>"""
+        assertEquals("x", plainText(html))
+    }
+
+    @Test
+    fun ar19_exponentsAreRaisedAndIndicesLowered() {
+        val s = (segments("""<math><msup><mi>n</mi><mn>2</mn></msup><msub><mi>a</mi><mi>i</mi></msub></math>""").single() as ContentSegment.Text).annotatedString
+        assertEquals("n2ai", s.text)
+        val raised = s.spanStyles.single { it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript }
+        assertEquals(1, raised.start)
+        assertEquals(2, raised.end)
+        val lowered = s.spanStyles.single { it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Subscript }
+        assertEquals(3, lowered.start)
+        assertEquals(4, lowered.end)
+        // A single-letter variable is italic.
+        assertTrue(s.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic && it.start == 0 })
+    }
+
+    @Test
+    fun ar19_fractionsAndRootsReadAsText() {
+        assertEquals("1/2", plainText("""<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>"""))
+        assertEquals("\u221Ax+1", plainText("""<math><msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt></math>"""))
+    }
+
+    @Test
+    fun ar19_displayMathIsItsOwnParagraph() {
+        assertEquals("a\n\nx\n\nb", plainText("""<p>a</p><math display="block"><mi>x</mi></math><p>b</p>"""))
+    }
+
 }

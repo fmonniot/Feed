@@ -439,4 +439,59 @@ class ReaderPaneMediaTest {
             embedRows(html).map { it.getAttribute("href") },
         )
     }
+
+    // -------------------------------------------------------------------------
+    // AR-19 — MathML (KaTeX output)
+    // -------------------------------------------------------------------------
+
+    /** James Sinclair's shape: KaTeX's MathML (with the TeX source as an annotation) next to its aria-hidden HTML copy. */
+    private val katex =
+        """<p>The cost is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow>""" +
+            """<mi>O</mi><mo stretchy="false">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow>""" +
+            """<annotation encoding="application/x-tex">O(n^2)</annotation></semantics></math></span>""" +
+            """<span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">O</span>(n<span class="msupsub">2</span>)</span></span></span> in the worst case.</p>"""
+
+    @Test
+    fun ar19_theTexAnnotationIsNotShownNextToTheFormula() {
+        // Was: "n2n^2" (and, with the aria-hidden copy, the formula three times).
+        assertEquals("<p>The cost is O(n<sup>2</sup>) in the worst case.</p>", sanitizeHtml(katex))
+        assertEquals(
+            "n<sup>2</sup>",
+            sanitizeHtml("""<math><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">n^2</annotation></semantics></math>"""),
+        )
+    }
+
+    @Test
+    fun ar19_annotationXmlIsDroppedToo() {
+        val html = """<math><semantics><mi>x</mi><annotation-xml encoding="application/xhtml+xml"><p>x as html</p></annotation-xml></semantics></math>"""
+        assertEquals("x", sanitizeHtml(html))
+    }
+
+    @Test
+    fun ar19_indicesFractionsAndRootsKeepTheirMarks() {
+        assertEquals("a<sub>i</sub>", sanitizeHtml("""<math><msub><mi>a</mi><mi>i</mi></msub></math>"""))
+        assertEquals("x<sub>i</sub><sup>2</sup>", sanitizeHtml("""<math><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup></math>"""))
+        assertEquals("1/2", sanitizeHtml("""<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>"""))
+        assertEquals("\u221Ax+1", sanitizeHtml("""<math><msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt></math>"""))
+        // A compound exponent stays inside one <sup>.
+        assertEquals("e<sup>x+1</sup>", sanitizeHtml("""<math><msup><mi>e</mi><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></msup></math>"""))
+        // Self-closing token elements do not unbalance the tracking.
+        assertEquals("ab<sup>2</sup>", sanitizeHtml("""<math><mi>a</mi><mspace width="1em"/><msup><mi>b</mi><mn>2</mn></msup></math>"""))
+    }
+
+    @Test
+    fun ar19_noMathElementIsEverEmitted() {
+        val result = sanitizeHtml(katex)
+        for (tag in listOf("<math", "<mi", "<mn", "<mo", "<msup", "<semantics", "<mrow", "<annotation")) {
+            assertFalse(result.contains(tag), "$tag in $result")
+        }
+        // Hostile attributes / content on MathML elements stay inert.
+        val hostile = sanitizeHtml("""<math onclick="x()" href="javascript:alert(1)"><mi xlink:href="javascript:alert(1)">x</mi><annotation-xml><script>alert(1)</script></annotation-xml></math>""")
+        assertEquals("x", hostile)
+    }
+
+    @Test
+    fun ar19_anUnclosedAnnotationLosesOnlyItsOwnTag() {
+        assertEquals("<p>a</p><p>kept</p>", sanitizeHtml("""<p>a</p><annotation encoding="x"><p>kept</p>"""))
+    }
 }
