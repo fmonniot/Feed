@@ -2,6 +2,7 @@ package eu.monniot.feed.web.ui.feed
 
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.FeedViewModel
+import eu.monniot.feed.shared.util.plainTextBodyToHtml
 import eu.monniot.feed.web.ui.components.Tone
 import eu.monniot.feed.web.ui.components.inlineReaderNote
 import eu.monniot.feed.web.ui.dom.render
@@ -268,7 +269,8 @@ internal fun TagConsumer<HTMLElement>.renderArticleView(
                 append("text-wrap: pretty;")
             }
             // Inject sanitized HTML
-            val sanitized = sanitizeHtml(article.description, baseUrl = article.url)
+            // A plain-text body (no tags) keeps its newlines as paragraphs / <br> (AR-21).
+            val sanitized = sanitizeHtml(plainTextBodyToHtml(article.description), baseUrl = article.url)
             unsafe {
                 +sanitized
             }
