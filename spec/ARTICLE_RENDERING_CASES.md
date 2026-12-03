@@ -37,7 +37,7 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 | A. Block structure | AR-01 … AR-07 | reviewed |
 | B. Inline formatting and links | AR-08 … AR-11, AR-14 | reviewed |
 | C. Images and media | AR-12, 13, 15, 16, 17, 19 | reviewed |
-| D. Content, metadata, list-level | AR-21 … AR-25, 28 … 32 | implemented |
+| D. Content, metadata, list-level | AR-21 … AR-25, 28 … 32 | reviewed |
 
 | ID | Status | Notes |
 |---|---|---|
@@ -80,6 +80,7 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 - A: 2026-12-02, 6 findings (1 important, 5 nit), fixed in d634af3a, 5904c60b, 080dd464, 0672c34d, a6075137
 - B: 2026-12-02, 10 findings (2 important, 7 nit, 1 pre-existing), fixed in ed2acdaf, d9577810, 70b9d14a, 2092960e, d8e642cd
 - C: 2026-12-02, 7 findings (1 important, 5 nit, 1 pre-existing), fixed in a408cffa, a2e324ce, 4d77cc07, 56cbcf2a, 5dc68f4d, 0b996023 (the pre-existing one, the web tag regex ending at a `>` inside a quoted attribute, is AR-30 in category D and was left for it)
+- D: 2026-12-02, 6 findings (6 nit), fixed in cdc7b872 (list marker before a `<pre>` kept; `<pre>` in a table cell kept apart from its prose), b7cd9460 (code block position tracked below its padding), 9721e1ef (plain-text detection only for known tags; a title block with an `id` is kept; the rest of an HTML body is not converted to plain text), 01a6b170 (nbsp indentation outside spacer paragraphs kept)
 
 ## Summary table
 
