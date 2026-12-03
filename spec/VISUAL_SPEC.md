@@ -112,8 +112,6 @@ Source Serif 4 specifically (not Pro) is chosen because of its optical-size axis
 | Article-list section title (sticky header) | Serif | 22px | 500 | 1.1 | −0.015em |
 | Article H1 (reader) — desktop | Serif | 36px | 500 | 1.12 | −0.02em |
 | Article H1 (reader) — mobile | Serif | 26px | 500 | 1.15 | −0.02em |
-| Article dek/excerpt (reader) — desktop | Serif italic | 18px | 400 | 1.45 | 0 |
-| Article dek/excerpt (reader) — mobile | Serif italic | 16px | 400 | 1.5 | 0 |
 | Article body | Serif | **configurable 14–24** (default 18 web / 17 Android) | 400 | 1.65 | 0 |
 | List item title — desktop | Serif | 17px (15 compact) | 500 | 1.25 | −0.01em |
 | List item title — mobile | Serif | 18px (16 compact) | 500 | 1.2 | −0.01em |
@@ -135,7 +133,7 @@ Source Serif 4 specifically (not Pro) is chosen because of its optical-size axis
 - **`text-wrap: pretty`** is applied to the article body and to the longer hint paragraphs in the "Notes" card. This is non-negotiable for the reader — without it, the reader column produces orphans that immediately wreck the "reading a book" feel. The Android equivalent is `LineBreak.Paragraph` on the `Text` composable, or `androidx.compose.foundation.text.BasicText` with `lineBreak = LineBreak.Paragraph`.
 - **`font-variant-numeric: tabular-nums`** on all counts, timestamps, and min-read labels. This keeps the unread counts in the sidebar from shifting horizontally as they tick. In Compose: `TextStyle(fontFeatureSettings = "tnum")`.
 - **Negative letter-spacing on serif headlines** (−0.01 to −0.02em). Default serif tracking at large sizes looks airy; tightening pulls the headline together. Negative `letterSpacing` in Compose is in `.sp` (e.g. `(-0.72).sp` for a 36sp headline at −0.02em).
-- **Italic** is used in exactly three places: the article dek (subtitle under the H1 in the reader), the empty-list/empty-state copy ("Nothing here yet."), and the login subtitle paragraph. It is not used for emphasis in the body — that's a content-level choice in the source HTML, not a design-system rule.
+- **Italic** is used in exactly two places: the empty-list/empty-state copy ("Nothing here yet."), and the login subtitle paragraph. It is not used for emphasis in the body — that's a content-level choice in the source HTML, not a design-system rule.
 
 ---
 
@@ -397,8 +395,7 @@ Fills the remaining viewport width. `bg` background. Independent vertical scroll
 - **Empty state** (no article selected) — centred vertically + horizontally, `ink3` serif italic 16px, with a 32px em-dash above the text in `ink2`. Copy: "Select an article to begin reading." (READ-6).
 - **Article view**, top to bottom:
   - **Meta row** — sans 11.5px uppercase 0.06em letter-spacing `ink3`: hue dot + feed name (`ink2`) + `·` + author. Right-aligned (no uppercase, no tracking, `ink3`): `2h ago · 11 min read`. 24px below this row.
-  - **H1** — serif 36/500 1.12 −0.02em `ink`. 14px below.
-  - **Dek** — serif italic 18/1.45 `ink2`. 32px below.
+  - **H1** — serif 36/500 1.12 −0.02em `ink`. 24px below. (No dek/excerpt under the title — it was removed.)
   - **Action row** — left-aligned cluster: `↗ Open` (a real `<a>` to the article URL, target `_blank`, `rel="noopener noreferrer"`), `⎙ Share`, `↩ Mark unread` / `Mark read` (label swaps with the article's read state, per READ-7). Right-aligned: `Aa` font-size trigger. Each button: 6/12 padding, 4px radius, 1px `border`, `panel` background, sans 12px `ink2`. 8px gap. 36px below.
   - **Body** — serif user-size (default 18px), line-height 1.65, paragraph-spacing 1.1em, `text-wrap: pretty`.
   - **Footer** — 44px below body, 24px top padding, 1px top border in `border`. Sans 12px `ink3`: "End of article" left, the article's link as a real `<a>` right (`ink3`, 1px underline, 2px underline offset, max-width 70%, ellipsis-truncated).
@@ -538,8 +535,7 @@ Vertical flex on `bg`. Top to bottom:
 - **Font-size popover** — anchored directly under the top bar: `top: top-inset + 42`, right: 16 (the top bar is taller now that it clears the status bar, so a fixed `top: 56` would cover the buttons); otherwise identical to the desktop picker (see Reader / Font-size picker above), with **6px padding, 4px gaps and a 4px radius**: six 30dp cells (14, 16, 18, 20, 22, 24 — the same set as the Settings control) bound to the font-size preference, the current value active. In the inner screen's pane reader it is anchored to the *pane's* top-right (right: 16 of the reader's own bounds), not the window's. It closes on picking a value, an outside tap, `Aa` again or the system back gesture — an open popover takes the back gesture before the reader does.
 - **Body** — 24/24/80 padding, scrollable. (Inside the inner screen's reader pane the padding is 32/32/56 and the text column is capped at 600dp — see §Mobile (Android) · Inner screen.)
   - **Meta eyebrow** — sans 10.5px 0.08em uppercase `ink3`: `Field Notes · M. Quinn · 2h`.
-  - **H1** — serif 26/500 1.15 −0.02em `ink`. 12px below.
-  - **Dek** — serif italic 16/1.5 `ink2`. 22px below.
+  - **H1** — serif 26/500 1.15 −0.02em `ink`. 24px below. (No dek/excerpt under the title — it was removed.)
   - **Body** — serif user-size (default 17px on mobile = web font size minus 1, clamped at 15), line-height 1.65, paragraphs 1.1em apart, `text-wrap: pretty`.
   - **Footer** — 28px below body, 18px top padding, 1px top `border`. Sans 11px `ink3`: "End of article" left, the article link right (`ink3`, 1px underline, max-width 60%, ellipsis).
 

@@ -222,22 +222,6 @@ internal fun TagConsumer<HTMLElement>.renderArticleView(
             +article.title
         }
 
-        // Dek/excerpt (italic serif)
-        if (article.excerpt.isNotBlank()) {
-            div {
-                attributes["data-reader-dek"] = "true"
-                attributes["style"] = buildString {
-                    append("font-family: var(--feed-font-serif);")
-                    append("font-style: italic;")
-                    append("font-size: 18px;")
-                    append("line-height: 1.45;")
-                    append("color: var(--feed-ink2);")
-                    append("margin-bottom: 14px;")
-                }
-                +article.excerpt
-            }
-        }
-
         // Action row
         renderReaderActionGroup()
 

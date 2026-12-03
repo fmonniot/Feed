@@ -301,6 +301,27 @@ class ReaderScreenTest {
     }
 
     // ---------------------------------------------------------------------------
+    // Test: the italic excerpt ("dek") under the title is no longer rendered
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun excerptIsNotRenderedUnderTheTitle() {
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(
+                    article = makeArticle(excerpt = "Short excerpt for the dek."),
+                    fontSize = 18,
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Short excerpt for the dek.").assertDoesNotExist()
+        // The body is still rendered.
+        composeTestRule.onNodeWithText("Hello world paragraph.").assertIsDisplayed()
+    }
+
+    // ---------------------------------------------------------------------------
     // Test: ⎙ Share button removed (ticket #90)
     // ---------------------------------------------------------------------------
 

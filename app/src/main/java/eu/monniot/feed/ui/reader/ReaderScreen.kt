@@ -1359,24 +1359,6 @@ fun ReaderScreen(
                     ),
                 )
 
-                // Dek: serif italic 16sp/1.5 ink2, 22dp below H1
-                val dek = article.excerpt
-                if (dek.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(22.dp))
-                    Text(
-                        text = dek,
-                        style = TextStyle(
-                            fontFamily = SourceSerif4,
-                            fontWeight = FontWeight.Normal,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 16.sp,
-                            lineHeight = (16 * 1.5).sp,
-                            letterSpacing = 0.sp,
-                            color = colors.ink2,
-                        ),
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Link-rot inline reader note (ERR-9): shown when the article's link returned 4xx.
