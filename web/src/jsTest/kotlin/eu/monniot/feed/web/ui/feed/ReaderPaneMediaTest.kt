@@ -577,4 +577,21 @@ class ReaderPaneMediaTest {
         assertEquals(0, embedRows("""<iframe src="https://www.youtube.com@evil.com/embed/dQw4w9WgXcQ"></iframe>""").size)
         assertEquals(1, embedRows("""<iframe src="https://art19.com:8443/shows/x"></iframe>""").size)
     }
+
+    @Test
+    fun review_aTitleIsDecodedOnceOnTheWeb() {
+        // The web reads the raw attribute, so it decodes exactly once: `&amp;lt;` is the text "&lt;".
+        assertEquals(
+            "Use &lt; for less-than",
+            dom("""<img src="https://e.com/a.png" title="Use &amp;lt; for less-than">""").querySelector("[data-image-caption]")?.textContent,
+        )
+        assertEquals(
+            "Use &lt; here",
+            embedRows("""<iframe src="https://example.com/e" title="Use &amp;lt; here"></iframe>""").single().querySelector("[data-embed-title]")?.textContent,
+        )
+        assertEquals(
+            "a & b",
+            dom("""<img src="https://e.com/a.png" title="a &amp; b">""").querySelector("[data-image-caption]")?.textContent,
+        )
+    }
 }

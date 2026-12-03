@@ -339,4 +339,14 @@ class ReaderMediaTest {
         }
         assertEquals(1, embeds("""<iframe src="https://art19.com:8443/shows/x"></iframe>""").size)
     }
+
+    @Test
+    fun review_aTitleIsDecodedOnceOnAndroid() {
+        // jsoup already turns `&amp;lt;` into the text "&lt;"; it must stay that way.
+        assertEquals("Use &lt; for less-than", images("""<img src="https://e.com/a.png" title="Use &amp;lt; for less-than">""").single().caption)
+        assertEquals("Use &lt; here", embeds("""<iframe src="https://example.com/e" title="Use &amp;lt; here"></iframe>""").single().title)
+        assertEquals("Use &lt; here", embeds("""<video src="https://example.com/e.mp4" title="Use &amp;lt; here"></video>""").single().title)
+        // A single level of encoding still decodes.
+        assertEquals("a & b", images("""<img src="https://e.com/a.png" title="a &amp; b">""").single().caption)
+    }
 }

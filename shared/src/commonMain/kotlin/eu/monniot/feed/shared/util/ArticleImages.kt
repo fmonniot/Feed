@@ -127,17 +127,19 @@ private fun codePointToString(cp: Int): String? = when {
  * there. Character references are decoded, control characters become spaces (and runs of
  * whitespace collapse), the text is cut at [IMAGE_CAPTION_MAX_LENGTH] characters with an ellipsis,
  * and null is returned when there is nothing to show or the title only repeats the [alt] text.
- * The result is plain text: whoever renders it as HTML must escape it.
+ * The result is plain text: whoever renders it as HTML must escape it. [decodeEntities] is false for
+ * callers whose HTML parser already decoded the attribute (jsoup on Android): decoding twice would turn
+ * `&amp;lt;` (the text "&lt;") into "<".
  */
-fun imageCaption(title: String?, alt: String?): String? {
+fun imageCaption(title: String?, alt: String?, decodeEntities: Boolean = true): String? {
     if (title == null) return null
-    val text = decodeHtmlEntities(title)
+    val text = (if (decodeEntities) decodeHtmlEntities(title) else title)
         .map { if (it.code < 0x20 || it.code == 0x7F) ' ' else it }
         .joinToString("")
         .replace(Regex("\\s+"), " ")
         .trim()
     if (text.isEmpty()) return null
-    val altText = alt?.let { decodeHtmlEntities(it).replace(Regex("\\s+"), " ").trim() }
+    val altText = alt?.let { (if (decodeEntities) decodeHtmlEntities(it) else it).replace(Regex("\\s+"), " ").trim() }
     if (altText != null && altText.equals(text, ignoreCase = true)) return null
     if (text.length <= IMAGE_CAPTION_MAX_LENGTH) return text
     // Do not cut a surrogate pair in half.

@@ -132,4 +132,10 @@ class ArticleEmbedsTest {
         assertEquals("example.com", embedLink("https://example.com#f", null)?.host)
         assertEquals("https://example.com/a@b", embedLink("https://example.com/a@b", null)?.url)
     }
+
+    @Test
+    fun review_decodingCanBeSkippedForAnAlreadyDecodedTitle() {
+        assertEquals("Use &lt; here", embedLink("https://example.com/e", "Use &amp;lt; here")?.title)
+        assertEquals("Use &lt; here", embedLink("https://example.com/e", "Use &lt; here", decodeEntities = false)?.title)
+    }
 }

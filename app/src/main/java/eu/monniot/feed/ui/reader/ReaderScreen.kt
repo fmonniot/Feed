@@ -704,7 +704,7 @@ private fun convertHtml(
                     // Tracking pixels (1x1, or a known stat endpoint) are not images (AR-13).
                     if (!isTrackingImage(src, node.attr("width"), node.attr("height"))) {
                         val icon = declaredIconSize(node.attr("width"), node.attr("height"))
-                        val caption = imageCaption(node.attr("title"), node.attr("alt"))
+                        val caption = imageCaption(node.attr("title"), node.attr("alt"), decodeEntities = false)
                         emitImage(src = src, alt = node.attr("alt"), width = icon?.width, height = icon?.height, caption = caption)
                     }
                 }
@@ -713,17 +713,17 @@ private fun convertHtml(
                 "iframe" -> {
                     val src = urlAttr(node, "src")
                     if (!node.hasAttr("srcdoc") && !isTrackingImage(src, node.attr("width"), node.attr("height"))) {
-                        embedLink(src, node.attr("title"))?.let { emitEmbed(it) }
+                        embedLink(src, node.attr("title"), decodeEntities = false)?.let { emitEmbed(it) }
                     }
                 }
                 // The player is replaced by a row to the first source; its fallback text ("Your
                 // browser doesn't support video") is not content.
                 "video" -> {
                     val src = urlAttr(node, "src").ifBlank { node.selectFirst("source[src]")?.let { urlAttr(it, "src") }.orEmpty() }
-                    embedLink(src, node.attr("title"), EmbedKind.VIDEO, urlAttr(node, "poster"))?.let { emitEmbed(it) }
+                    embedLink(src, node.attr("title"), EmbedKind.VIDEO, urlAttr(node, "poster"), decodeEntities = false)?.let { emitEmbed(it) }
                 }
                 "object" -> {
-                    val link = embedLink(urlAttr(node, "data"), node.attr("title"), EmbedKind.OBJECT)
+                    val link = embedLink(urlAttr(node, "data"), node.attr("title"), EmbedKind.OBJECT, decodeEntities = false)
                     // No usable URL: the fallback content (a download link, say) is the content.
                     if (link != null) emitEmbed(link) else node.childNodes().forEach { appendNode(it) }
                 }

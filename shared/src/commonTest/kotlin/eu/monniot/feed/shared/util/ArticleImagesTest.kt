@@ -143,4 +143,14 @@ class ArticleImagesTest {
         assertTrue(caption.endsWith("…"))
         assertFalse(caption.dropLast(1).last().isHighSurrogate())
     }
+
+    @Test
+    fun review_decodingCanBeSkippedForAnAlreadyDecodedTitle() {
+        // Source text `&amp;lt;` is the characters "&lt;"; one decoding pass gives "&lt;", two give "<".
+        assertEquals("Use &lt; for less-than", imageCaption("Use &amp;lt; for less-than", null))
+        assertEquals("Use &lt; for less-than", imageCaption("Use &lt; for less-than", null, decodeEntities = false))
+        // The alt comparison follows the same switch.
+        assertNull(imageCaption("a &amp; b", "a & b", decodeEntities = true))
+        assertNull(imageCaption("a &amp; b", "A &amp; B", decodeEntities = false))
+    }
 }

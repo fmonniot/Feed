@@ -73,8 +73,15 @@ private fun queryParam(query: String, name: String): String? =
  * - Anything else: "Open embed" with the source URL as it is.
  *
  * [poster] is the `<video poster>` URL (absolute), used as the thumbnail of a non-YouTube video.
+ * [decodeEntities] is false when [title] was already decoded by an HTML parser (see [imageCaption]).
  */
-fun embedLink(src: String, title: String?, kind: EmbedKind = EmbedKind.IFRAME, poster: String? = null): EmbedLink? {
+fun embedLink(
+    src: String,
+    title: String?,
+    kind: EmbedKind = EmbedKind.IFRAME,
+    poster: String? = null,
+    decodeEntities: Boolean = true,
+): EmbedLink? {
     val url = cleanEmbedUrl(src) ?: return null
     if (isKnownTrackerUrl(url)) return null
     val match = EMBED_URL.find(url) ?: return null
@@ -84,7 +91,7 @@ fun embedLink(src: String, title: String?, kind: EmbedKind = EmbedKind.IFRAME, p
     val path = rest.substringBefore('?').substringBefore('#')
     val query = if (rest.contains('?')) rest.substringAfter('?').substringBefore('#') else ""
     val cleanTitle = title?.let { raw ->
-        decodeHtmlEntities(raw).map { if (it.code < 0x20 || it.code == 0x7F) ' ' else it }.joinToString("")
+        (if (decodeEntities) decodeHtmlEntities(raw) else raw).map { if (it.code < 0x20 || it.code == 0x7F) ' ' else it }.joinToString("")
             .replace(Regex("\\s+"), " ").trim().take(EMBED_TITLE_MAX_LENGTH)
     }?.takeIf { it.isNotEmpty() }
 
