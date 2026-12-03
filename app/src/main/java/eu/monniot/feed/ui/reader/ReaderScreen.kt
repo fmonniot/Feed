@@ -197,12 +197,17 @@ private fun rowCells(row: Element): List<Element> =
     row.children().filter { it.tagName().lowercase() in setOf("td", "th") }
 
 /**
- * A table we render as a grid: at least one row with two cells, and no images or nested
- * tables (those are layout tables and read better as a flow).
+ * A table we render as a grid: at least one row with two cells, no images or nested tables
+ * (those are layout tables and read better as a flow), and no `rowspan` (a cell spanning rows
+ * would shift every later cell of the rows it covers, so such tables are flowed instead).
  */
 private fun isDataTable(table: Element): Boolean {
     val rows = directRows(table)
     if (rows.none { rowCells(it).size >= 2 }) return false
+    val hasRowSpan = rows.any { row ->
+        rowCells(row).any { (it.attr("rowspan").trim().toIntOrNull() ?: 1) > 1 }
+    }
+    if (hasRowSpan) return false
     return table.select("img, svg, table").none { it !== table }
 }
 

@@ -471,4 +471,18 @@ class ReaderBlockStructureTest {
     fun review_runsOfEmptyPreCollapseToOneGap() {
         assertEquals("a\n\nb", render("<p>a</p><pre></pre><pre></pre><p>b</p>"))
     }
+
+    @Test
+    fun review_tableWithRowspanIsFlowedInsteadOfMisaligned() {
+        val html = """<table><tr><td rowspan="2">a</td><td>b</td></tr><tr><td>c</td></tr></table>"""
+        val segs = segments(html)
+        assertEquals(true, segs.none { it is ContentSegment.Table })
+        assertEquals("a\nb\nc", render(html))
+    }
+
+    @Test
+    fun review_rowspanOfOneStillMakesAGrid() {
+        val html = """<table><tr><td rowspan="1">a</td><td>b</td></tr></table>"""
+        assertEquals(true, segments(html).single() is ContentSegment.Table)
+    }
 }
