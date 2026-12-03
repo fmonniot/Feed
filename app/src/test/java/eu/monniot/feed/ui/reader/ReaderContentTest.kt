@@ -190,4 +190,25 @@ class ReaderContentTest {
     fun ar32_theHtmlToAnnotatedStringWrapperKeepsTheGapAroundCode() {
         assertEquals("a\n\ncode\n\nb", htmlToAnnotatedString("<p>a</p><pre>code</pre><p>b</p>", Color.Blue).text)
     }
+
+    // ---------------------------------------------------------------------------
+    // Review of category D
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun review_aListItemStartingWithAPreKeepsItsNumber() {
+        val texts = segments("<ol><li><pre>npm install</pre></li><li>Then run it</li></ol>")
+            .filterIsInstance<ContentSegment.Text>()
+        assertEquals(listOf("1.", "npm install", "2. Then run it"), texts.map { it.annotatedString.text.trim() })
+        assertEquals(listOf(false, true, false), texts.map { it.code })
+        val bullet = segments("<ul><li><pre>make</pre></li></ul>").filterIsInstance<ContentSegment.Text>()
+        assertEquals(listOf("•", "make"), bullet.map { it.annotatedString.text.trim() })
+    }
+
+    @Test
+    fun review_aTableCellKeepsAPreApartFromTheProseAroundIt() {
+        val html = "<table><tr><td>Run:<pre>make</pre>then wait</td><td>x</td></tr><tr><td>a</td><td>b</td></tr></table>"
+        val table = segments(html).single() as ContentSegment.Table
+        assertEquals("Run:\n\nmake\n\nthen wait", table.rows[0][0].text.text)
+    }
 }

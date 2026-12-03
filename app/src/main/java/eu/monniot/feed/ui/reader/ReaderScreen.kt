@@ -290,6 +290,13 @@ private fun isHiddenElement(el: Element): Boolean {
 
 private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
+/** This text without the line breaks at its start and end (spans are clipped to what is left). */
+private fun AnnotatedString.trimNewlines(): AnnotatedString {
+    val start = text.length - text.trimStart('\n').length
+    val end = text.trimEnd('\n').length
+    return if (end <= start) AnnotatedString("") else subSequence(start, end)
+}
+
 /** True for text that is only whitespace and non-breaking spaces (`<p>&nbsp;</p>`). */
 private fun isBlankOrNbsp(text: String): Boolean = text.all { it.isWhitespace() || it == '\u00A0' }
 
@@ -346,8 +353,18 @@ private fun tableToGrid(table: Element, accentColor: Color, baseUri: String, anc
         rowCells(row).map { cell ->
             val text = convertHtml(cell.html(), accentColor, baseUri, anchorTargets)
                 .filterIsInstance<ContentSegment.Text>()
-                .fold(AnnotatedString("")) { acc, seg ->
-                    if (acc.isEmpty()) seg.annotatedString else acc + AnnotatedString("\n") + seg.annotatedString
+                .let { segs ->
+                    // One newline between a cell's text segments; a code block (`<pre>`, its own segment)
+                    // is a paragraph of its own, so it does not run into the prose around it.
+                    var previous: ContentSegment.Text? = null
+                    segs.fold(AnnotatedString("")) { acc, seg ->
+                        // (The cell's pretty-printed source leaves line breaks at the edges of segments around a `<pre>`.)
+                        val text = if (seg.code || previous?.code == true) seg.annotatedString.trimNewlines() else seg.annotatedString
+                        val gap = if (previous == null) "" else if (previous!!.code || seg.code) "\n\n" else "\n"
+                        val accText = if (seg.code && acc.isNotEmpty()) acc.trimNewlines() else acc
+                        previous = seg
+                        if (acc.isEmpty() && gap.isEmpty()) text else accText + AnnotatedString(gap) + text
+                    }
                 }
             TableCell(
                 text = text,
@@ -905,6 +922,9 @@ private fun convertHtml(
                     // empty one is only a paragraph gap, and must not split the text around it.
                     val hasCode = node.wholeText().isNotBlank() || node.data().isNotBlank()
                     if (hasCode) {
+                        // A list marker right before the code keeps its own segment (a flush would
+                        // drop a marker-only text), so `1. <pre>…</pre>` still shows its number.
+                        atItemStart = false
                         flushText()
                         nextFlushIsCode = true
                     } else {
