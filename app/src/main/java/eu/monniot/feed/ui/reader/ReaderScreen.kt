@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -52,6 +54,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -82,8 +85,11 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.util.DeclaredSize
+import eu.monniot.feed.shared.util.EmbedKind
+import eu.monniot.feed.shared.util.EmbedLink
 import eu.monniot.feed.shared.util.ICON_MAX_PX
 import eu.monniot.feed.shared.util.declaredIconSize
+import eu.monniot.feed.shared.util.embedLink
 import eu.monniot.feed.shared.util.imageCaption
 import eu.monniot.feed.shared.util.inlineImageSize
 import eu.monniot.feed.shared.util.isTrackingImage
@@ -148,6 +154,19 @@ sealed class ContentSegment {
 
     /** A thematic break (`<hr>`), drawn as a horizontal rule (AR-05). */
     data object Divider : ContentSegment()
+
+    /**
+     * A tappable row standing in for an `<iframe>` / `<video>` / `<object>` embed, which the reader
+     * never loads (AR-17). Tapping opens [url] (the watch page for YouTube / Vimeo, the embed's own
+     * URL otherwise); [thumbnailUrl] is a still image when one can be derived.
+     */
+    data class Embed(
+        val url: String,
+        val title: String?,
+        val label: String,
+        val host: String,
+        val thumbnailUrl: String?,
+    ) : ContentSegment()
 }
 
 /** One `<th>`/`<td>` of a [ContentSegment.Table]; [colSpan] grid columns wide. */
@@ -299,7 +318,7 @@ private fun isDataTable(table: Element): Boolean {
         rowCells(row).any { (it.attr("rowspan").trim().toIntOrNull() ?: 1) > 1 }
     }
     if (hasRowSpan) return false
-    return table.select("img, svg, table").none { it !== table }
+    return table.select("img, svg, table, iframe, video, object").none { it !== table }
 }
 
 /** Builds the [ContentSegment.Table] for [table]: cells flattened to text, rows padded to a grid. */
@@ -386,7 +405,8 @@ private fun convertHtml(
     // Hidden content (display:none, hidden, aria-hidden) is not shown, subtree included (AR-14).
     doc.body().select("*").filter { it !== doc.body() && isHiddenElement(it) }.forEach { it.remove() }
     // Strip disallowed elements entirely
-    doc.select("script, iframe, style").remove()
+    // (<iframe>, <video> and <object> are not dropped silently: each becomes an Embed row below, AR-17.)
+    doc.select("script, style").remove()
     // Remove javascript: hrefs (remaining <a> tags are safe)
     doc.select("a[href^=javascript:]").removeAttr("href")
     // Strip inline event handlers (onclick, onmouseover, etc.)
@@ -588,6 +608,21 @@ private fun convertHtml(
         }
     }
 
+    fun emitEmbed(link: EmbedLink) {
+        flushText()
+        segments.add(
+            ContentSegment.Embed(
+                url = link.url, title = link.title, label = link.label, host = link.host, thumbnailUrl = link.thumbnailUrl,
+            )
+        )
+    }
+
+    /** An attribute holding a URL, resolved against the article's URL (as written when there is no base). */
+    fun urlAttr(el: Element, name: String): String {
+        val raw = el.attr(name)
+        return if (raw.isBlank()) "" else el.absUrl(name).ifBlank { raw }
+    }
+
     // Style/link scopes that survive a mid-scope flush: the frame is tracked in
     // `openSpans` while the block runs, so `flushText` can carry it over.
     fun withStyleScope(style: SpanStyle, block: () -> Unit) {
@@ -669,6 +704,25 @@ private fun convertHtml(
                         val caption = imageCaption(node.attr("title"), node.attr("alt"))
                         emitImage(src = src, alt = node.attr("alt"), width = icon?.width, height = icon?.height, caption = caption)
                     }
+                }
+                // Embeds are never loaded: a row opens them outside the reader (AR-17). An iframe
+                // with `srcdoc` (Dan Luu's widgets) has no URL to open and is dropped.
+                "iframe" -> {
+                    val src = urlAttr(node, "src")
+                    if (!node.hasAttr("srcdoc") && !isTrackingImage(src, node.attr("width"), node.attr("height"))) {
+                        embedLink(src, node.attr("title"))?.let { emitEmbed(it) }
+                    }
+                }
+                // The player is replaced by a row to the first source; its fallback text ("Your
+                // browser doesn't support video") is not content.
+                "video" -> {
+                    val src = urlAttr(node, "src").ifBlank { node.selectFirst("source[src]")?.let { urlAttr(it, "src") }.orEmpty() }
+                    embedLink(src, node.attr("title"), EmbedKind.VIDEO, urlAttr(node, "poster"))?.let { emitEmbed(it) }
+                }
+                "object" -> {
+                    val link = embedLink(urlAttr(node, "data"), node.attr("title"), EmbedKind.OBJECT)
+                    // No usable URL: the fallback content (a download link, say) is the content.
+                    if (link != null) emitEmbed(link) else node.childNodes().forEach { appendNode(it) }
                 }
                 "p" -> {
                     startBlock(2)
@@ -766,6 +820,8 @@ private fun convertHtml(
                                     val preTag = n.tagName().lowercase()
                                     if (preTag == "br") {
                                         appendText("\n")
+                                    } else if (preTag == "iframe" || preTag == "video" || preTag == "object") {
+                                        // An embed is not code (and an iframe's raw content is not text).
                                     } else {
                                         n.childNodes().forEach { appendPreNode(it) }
                                         if (preTag !in inlineTags) appendText("\n")
@@ -961,6 +1017,12 @@ const val READER_IMAGE_TAG = "reader_image"
 
 /** Test tag on the caption under an article image (AR-15). */
 const val READER_IMAGE_CAPTION_TAG = "reader_image_caption"
+
+/** Test tag on a rendered embed row (AR-17). */
+const val READER_EMBED_TAG = "reader_embed"
+
+/** Test tag on the thumbnail of an embed row (AR-17). */
+const val READER_EMBED_THUMBNAIL_TAG = "reader_embed_thumbnail"
 
 /** Test tag on a rendered `<hr>` divider. */
 const val READER_DIVIDER_TAG = "reader_divider"
@@ -1243,6 +1305,7 @@ fun ReaderScreen(
                                 )
                             }
                             is ContentSegment.Image -> ReaderImage(segment, fontSize)
+                            is ContentSegment.Embed -> ReaderEmbed(segment, fontSize)
                         }
                     }
                 }
@@ -1351,6 +1414,84 @@ internal fun ReaderImage(segment: ContentSegment.Image, fontSize: Int = 18) {
                     .fillMaxWidth()
                     .padding(bottom = 12.dp)
                     .testTag(READER_IMAGE_CAPTION_TAG),
+            )
+        }
+    }
+}
+
+/**
+ * The row standing in for an embedded video / player (AR-17): an optional 16:9 thumbnail with a play
+ * glyph, the embed's title, the action (`▶ Watch on YouTube`, `Open embed`) and its host. The whole
+ * card is one button that opens the embed's URL outside the reader through the [LocalUriHandler].
+ */
+@Composable
+internal fun ReaderEmbed(segment: ContentSegment.Embed, fontSize: Int = 18) {
+    val colors = LocalFeedColors.current
+    val uriHandler = LocalUriHandler.current
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        modifier = Modifier
+            .padding(vertical = 12.dp)
+            .fillMaxWidth()
+            .background(colors.panel, shape)
+            .border(1.dp, colors.border, shape)
+            .clip(shape)
+            .clickable(role = Role.Button, onClickLabel = segment.label.removePrefix("▶ ")) { uriHandler.openUri(segment.url) }
+            .testTag(READER_EMBED_TAG),
+    ) {
+        segment.thumbnailUrl?.let { thumbnail ->
+            Box(
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag(READER_EMBED_THUMBNAIL_TAG),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Text(
+                    text = "▶",
+                    style = TextStyle(fontSize = 22.sp, color = Color.White),
+                    modifier = Modifier
+                        .background(Color(0x99000000), RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            segment.title?.let { title ->
+                Text(
+                    text = title,
+                    style = TextStyle(
+                        fontFamily = SourceSerif4,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.35f).sp,
+                        color = colors.ink,
+                    ),
+                    maxLines = 3,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+            Text(
+                text = segment.label,
+                style = TextStyle(
+                    fontFamily = IbmPlexSans,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = (fontSize * 0.85f).sp,
+                    color = colors.accent,
+                ),
+            )
+            Text(
+                text = segment.host,
+                style = TextStyle(
+                    fontFamily = IbmPlexSans,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = (fontSize * 0.7f).sp,
+                    color = colors.ink3,
+                ),
+                maxLines = 1,
             )
         }
     }

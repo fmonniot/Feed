@@ -287,4 +287,156 @@ class ReaderPaneMediaTest {
         assertFalse(sanitizeHtml("""<a href="$src">x</a>""", articleUrl).contains("data:"))
         assertFalse(sanitizeHtml("""<p style="background:url($src)">x</p>""", articleUrl).contains("data:"))
     }
+
+    // -------------------------------------------------------------------------
+    // AR-17 — embeds become link rows
+    // -------------------------------------------------------------------------
+
+    private fun embedRows(html: String, baseUrl: String? = articleUrl): List<org.w3c.dom.Element> {
+        val rows = dom(html, baseUrl).querySelectorAll("a[data-embed]")
+        return (0 until rows.length).map { rows.item(it) as org.w3c.dom.Element }
+    }
+
+    @Test
+    fun ar17_youtubeIframeBecomesAWatchRowBetweenTheParagraphs() {
+        // The doc's verified shape: `<p>before</p><iframe…></iframe><p>after</p>` used to be just before/after.
+        val html = """<p>before</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Never Gonna Give You Up" frameborder="0" allowfullscreen></iframe><p>after</p>"""
+        val el = dom(html)
+        assertEquals("P", el.children.item(0)?.tagName)
+        assertEquals("A", el.children.item(1)?.tagName)
+        assertEquals("P", el.children.item(2)?.tagName)
+        val row = embedRows(html).single()
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", row.getAttribute("href"))
+        assertEquals("_blank", row.getAttribute("target"))
+        assertEquals("noopener noreferrer", row.getAttribute("rel"))
+        assertEquals("Never Gonna Give You Up", row.querySelector("[data-embed-title]")?.textContent)
+        assertEquals("▶ Watch on YouTube", row.querySelector("[data-embed-label]")?.textContent)
+        assertEquals("youtube.com", row.querySelector("[data-embed-host]")?.textContent)
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", row.querySelector("img[data-embed-thumb]")?.getAttribute("src"))
+        // No iframe ever comes out.
+        assertFalse(sanitizeHtml(html, articleUrl).contains("<iframe"))
+    }
+
+    @Test
+    fun ar17_nocookieAndProtocolRelativeYoutubeIframes() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            embedRows("""<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"></iframe>""").single().getAttribute("href"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            embedRows("""<iframe src="//www.youtube.com/embed/dQw4w9WgXcQ?rel=0&amp;start=3"></iframe>""").single().getAttribute("href"),
+        )
+    }
+
+    @Test
+    fun ar17_vimeoPodcastAndGenericIframes() {
+        assertEquals("https://vimeo.com/123456789", embedRows("""<iframe src="https://player.vimeo.com/video/123456789"></iframe>""").single().getAttribute("href"))
+        assertEquals("▶ Listen on Art19", embedRows("""<iframe src="https://art19.com/shows/x/episodes/y/embed" title="Ep 1"></iframe>""").single().querySelector("[data-embed-label]")?.textContent)
+        val generic = embedRows("""<iframe src="https://speakerdeck.com/player/abc?x=1&amp;y=2"></iframe>""").single()
+        assertEquals("https://speakerdeck.com/player/abc?x=1&y=2", generic.getAttribute("href"))
+        assertEquals("Open embed", generic.querySelector("[data-embed-label]")?.textContent)
+        assertNull(generic.querySelector("img"))
+        assertNull(generic.querySelector("[data-embed-title]"))
+    }
+
+    @Test
+    fun ar17_aRelativeIframeSrcIsResolvedAgainstTheArticleUrl() {
+        assertEquals("https://brooker.co.za/demos/sim.html", embedRows("""<iframe src="/demos/sim.html"></iframe>""").single().getAttribute("href"))
+        // Nothing to resolve against: no row.
+        assertEquals(0, embedRows("""<iframe src="/demos/sim.html"></iframe>""", baseUrl = null).size)
+    }
+
+    @Test
+    fun ar17_iframesWithoutAUsableUrlGetNoRowAndLeakNothing() {
+        // Dan Luu's srcdoc widgets (with markup, quotes and `>` inside the attribute), about:blank, script URLs, trackers.
+        for (iframe in listOf(
+            """<iframe srcdoc="<p class='x'>interactive &gt; thing</p><script>alert(1)</script>"></iframe>""",
+            """<iframe src="https://example.com/e" srcdoc="<p>x</p>"></iframe>""",
+            """<iframe src="about:blank"></iframe>""",
+            """<iframe src="javascript:alert(1)"></iframe>""",
+            """<iframe src="data:text/html,<p>x</p>"></iframe>""",
+            """<iframe></iframe>""",
+            """<iframe src="https://example.com/p" width="0" height="0"></iframe>""",
+            """<iframe src="https://www.googletagmanager.com/ns.html?id=GTM-ABC"></iframe>""",
+            """<iframe src="https://example.com/e" style="display:none"></iframe>""",
+            """<iframe src="https://example.com/e" hidden></iframe>""",
+        )) {
+            assertEquals("<p>a</p><p>b</p>", sanitizeHtml("<p>a</p>$iframe<p>b</p>", articleUrl), iframe)
+        }
+    }
+
+    @Test
+    fun ar17_theFallbackTextInsideAnIframeIsNotRendered() {
+        val result = sanitizeHtml("""<p>a</p><iframe src="https://example.com/e">Your browser does not support iframes</iframe><p>b</p>""", articleUrl)
+        assertFalse(result.contains("support"), result)
+    }
+
+    @Test
+    fun ar17_videoBecomesAPlayRowWithoutItsFallbackText() {
+        // Anno Union shape. Was: "Your browser doesn't support video".
+        val html = """<p>a</p><video controls poster="/img/poster.jpg"><source src="/media/clip.mp4" type="video/mp4"><source src="/media/clip.webm">Your browser doesn't support video</video><p>b</p>"""
+        val row = embedRows(html).single()
+        assertEquals("https://brooker.co.za/media/clip.mp4", row.getAttribute("href"))
+        assertEquals("▶ Play video", row.querySelector("[data-embed-label]")?.textContent)
+        assertEquals("https://brooker.co.za/img/poster.jpg", row.querySelector("img[data-embed-thumb]")?.getAttribute("src"))
+        val result = sanitizeHtml(html, articleUrl)
+        assertFalse(result.contains("support"), result)
+        assertFalse(result.contains("<video"), result)
+        assertFalse(result.contains("<source"), result)
+    }
+
+    @Test
+    fun ar17_videoWithASrcAttributeAndVideoWithoutAnyUrl() {
+        assertEquals("https://cdn.example.com/c.mp4", embedRows("""<video src="https://cdn.example.com/c.mp4" controls></video>""").single().getAttribute("href"))
+        assertEquals("<p>a</p><p>b</p>", sanitizeHtml("""<p>a</p><video controls>Your browser doesn't support video</video><p>b</p>""", articleUrl))
+    }
+
+    @Test
+    fun ar17_objectWithAnHttpDataUrlBecomesAnOpenEmbedRow() {
+        // Public Object / Psychosomatic: a PDF or SVG in <object>.
+        val row = embedRows("""<object data="/files/paper.pdf" type="application/pdf"><a href="/files/paper.pdf">Download</a></object>""").single()
+        assertEquals("https://brooker.co.za/files/paper.pdf", row.getAttribute("href"))
+        assertEquals("Open embed", row.querySelector("[data-embed-label]")?.textContent)
+    }
+
+    @Test
+    fun ar17_objectWithoutADataUrlKeepsItsFallbackContent() {
+        assertEquals(
+            "Flash is required",
+            sanitizeHtml("""<object type="application/x-shockwave-flash">Flash is required</object>""", articleUrl),
+        )
+    }
+
+    @Test
+    fun ar17_embedMarkupFromTheArticleCannotForgeARow() {
+        // `data-embed` is only ever produced by the sanitizer.
+        val result = sanitizeHtml("""<a data-embed href="https://evil.example/x" onclick="x()">free video</a>""", articleUrl)
+        assertEquals("""<a href="https://evil.example/x" rel="noopener noreferrer" target="_blank">free video</a>""", result)
+    }
+
+    @Test
+    fun ar17_aTitleCannotInjectMarkupIntoTheRow() {
+        val result = sanitizeHtml("""<iframe src="https://example.com/e" title="&lt;img src=x onerror=alert(1)&gt;"></iframe>""", articleUrl)
+        assertFalse(result.contains("<img src=x"), result)
+        assertEquals("<img src=x onerror=alert(1)>", embedRows("""<iframe src="https://example.com/e" title="&lt;img src=x onerror=alert(1)&gt;"></iframe>""").single().querySelector("[data-embed-title]")?.textContent)
+    }
+
+    @Test
+    fun ar17_anArticleCannotCollideWithTheEmbedPlaceholders() {
+        // Text that looks like the internal marker stays text; the real row still appears.
+        val html = """<p>feedembed0_</p><iframe src="https://example.com/e"></iframe>"""
+        val el = dom(html)
+        assertEquals("feedembed0_", el.querySelector("p")?.textContent)
+        assertEquals(1, el.querySelectorAll("a[data-embed]").length)
+    }
+
+    @Test
+    fun ar17_twoEmbedsKeepTheirOwnRowsInOrder() {
+        val html = """<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe><p>x</p><iframe src="https://player.vimeo.com/video/42"></iframe>"""
+        assertEquals(
+            listOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://vimeo.com/42"),
+            embedRows(html).map { it.getAttribute("href") },
+        )
+    }
 }

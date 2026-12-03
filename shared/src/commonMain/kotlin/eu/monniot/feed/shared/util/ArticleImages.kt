@@ -31,7 +31,7 @@ private val URL_HOST_AND_PATH = Regex("^(?:https?:)?//([^/?#:]+)(?::\\d+)?([^?#]
 /**
  * True for an image URL of a known analytics / view-counting endpoint (AR-13): Medium's
  * `medium.com/_/stat`, WordPress.com's `pixel.wp.com` / `stats.wp.com`, FeedBurner's `~4` beacon,
- * Google Analytics / DoubleClick, Facebook's `/tr` pixel. [src] must be absolute or protocol-relative.
+ * Google Analytics / DoubleClick / Tag Manager, Facebook's `/tr` pixel. [src] must be absolute or protocol-relative.
  */
 fun isKnownTrackerUrl(src: String): Boolean {
     val match = URL_HOST_AND_PATH.find(src.trim()) ?: return false
@@ -42,7 +42,7 @@ fun isKnownTrackerUrl(src: String): Boolean {
         hostIs("medium.com") -> path.startsWith("/_/stat")
         hostIs("pixel.wp.com") || hostIs("stats.wp.com") -> true
         hostIs("feedburner.com") -> path.contains("/~r/") && path.contains("/~4/")
-        hostIs("google-analytics.com") || hostIs("doubleclick.net") -> true
+        hostIs("google-analytics.com") || hostIs("doubleclick.net") || hostIs("googletagmanager.com") -> true
         hostIs("facebook.com") -> path == "/tr" || path == "/tr/"
         else -> false
     }

@@ -2,14 +2,21 @@ package eu.monniot.feed.ui.reader
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import eu.monniot.feed.ui.theme.FeedTheme
+import eu.monniot.feed.shared.ArticleItem
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,5 +72,51 @@ class ReaderMediaRenderTest {
             FeedTheme { ReaderImage(ContentSegment.Image(src = "file:///does-not-exist.png", alt = "Alt")) }
         }
         composeTestRule.onNodeWithTag(READER_IMAGE_CAPTION_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun ar17_tappingAnEmbedRowOpensItsUrl() {
+        val opened = mutableListOf<String>()
+        val handler = object : UriHandler {
+            override fun openUri(uri: String) { opened += uri }
+        }
+        val embed = ContentSegment.Embed(
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            title = "Never Gonna Give You Up",
+            label = "▶ Watch on YouTube",
+            host = "youtube.com",
+            thumbnailUrl = "file:///does-not-exist-thumb.jpg",
+        )
+        composeTestRule.setContent {
+            FeedTheme { CompositionLocalProvider(LocalUriHandler provides handler) { ReaderEmbed(embed) } }
+        }
+
+        composeTestRule.onNodeWithText("Never Gonna Give You Up").assertExists()
+        composeTestRule.onNodeWithText("▶ Watch on YouTube").assertExists()
+        composeTestRule.onNodeWithText("youtube.com").assertExists()
+        composeTestRule.onNodeWithTag(READER_EMBED_THUMBNAIL_TAG, useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag(READER_EMBED_TAG).performClick()
+        assertEquals(listOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), opened)
+    }
+
+    @Test
+    fun ar17_aGenericEmbedRowHasNoThumbnailAndNoTitleLine() {
+        val embed = ContentSegment.Embed("https://speakerdeck.com/player/abc", null, "Open embed", "speakerdeck.com", null)
+        composeTestRule.setContent { FeedTheme { ReaderEmbed(embed) } }
+        composeTestRule.onNodeWithText("Open embed").assertExists()
+        composeTestRule.onNodeWithTag(READER_EMBED_THUMBNAIL_TAG, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun ar17_theReaderShowsTheRowInPlaceOfTheIframe() {
+        val article = ArticleItem(
+            id = "1", title = "T",
+            description = """<p>before</p><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Clip"></iframe><p>after</p>""",
+            pubDate = "1h", source = "feed", url = "https://example.com/a", feedTitle = "F", excerpt = "x", minutesToRead = 1,
+        )
+        composeTestRule.setContent { FeedTheme { ReaderScreen(article = article, fontSize = 18, onBack = {}) } }
+        composeTestRule.onNodeWithText("before").assertExists()
+        composeTestRule.onNodeWithText("▶ Watch on YouTube").assertExists()
+        composeTestRule.onNodeWithText("after").assertExists()
     }
 }

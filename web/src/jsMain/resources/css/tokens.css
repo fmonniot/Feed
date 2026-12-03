@@ -312,6 +312,36 @@
   color: var(--feed-ink3);
   margin: 0.4em 0 1em;
 }
+/* Link row standing in for an embedded video / player (AR-17). Built by the sanitizer only. */
+[data-reader-body] a[data-embed] {
+  display: block;
+  margin: 1em 0;
+  border: 1px solid var(--feed-border);
+  border-radius: 6px;
+  background: var(--feed-panel);
+  color: var(--feed-ink);
+  text-decoration: none;
+  overflow: hidden;
+  font-family: var(--feed-font-sans);
+}
+[data-reader-body] a[data-embed]:hover { border-color: var(--feed-ink3); }
+[data-reader-body] a[data-embed] [data-embed-thumb] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  margin: 0 0 10px;
+}
+[data-reader-body] a[data-embed] > span {
+  display: block;
+  padding: 0 14px;
+}
+[data-reader-body] a[data-embed] > span:first-child { padding-top: 12px; }
+[data-reader-body] a[data-embed] > span:last-child { padding-bottom: 12px; }
+[data-reader-body] a[data-embed] [data-embed-title] { font-family: var(--feed-font-serif); font-weight: 600; }
+[data-reader-body] a[data-embed] [data-embed-label] { color: var(--feed-accent); font-size: 0.85em; font-weight: 500; margin-top: 2px; }
+[data-reader-body] a[data-embed] [data-embed-host] { color: var(--feed-ink3); font-size: 0.7em; }
 [data-reader-body] hr {
   border: 0;
   border-top: 1px solid var(--feed-border);

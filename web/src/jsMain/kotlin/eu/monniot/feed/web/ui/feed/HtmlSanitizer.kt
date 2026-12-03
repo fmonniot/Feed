@@ -1,8 +1,11 @@
 package eu.monniot.feed.web.ui.feed
 
+import eu.monniot.feed.shared.util.EmbedKind
+import eu.monniot.feed.shared.util.EmbedLink
 import eu.monniot.feed.shared.util.ICON_MAX_PX
 import eu.monniot.feed.shared.util.decodeHtmlEntities
 import eu.monniot.feed.shared.util.declaredIconSize
+import eu.monniot.feed.shared.util.embedLink
 import eu.monniot.feed.shared.util.imageCaption
 import eu.monniot.feed.shared.util.isTrackingImage
 
@@ -16,8 +19,10 @@ import eu.monniot.feed.shared.util.isTrackingImage
  *               block containers (<div>, <section>, <figure>, … see [BLOCK_CONTAINER_TAGS]),
  *               tables (<table>, <tr>, <td>, … see [TABLE_TAGS])
  *
- * Stripped unconditionally: <script>, <iframe>, <style>, inline event
- * handlers (on*="..."), non-allowlisted URL schemes.
+ * Stripped unconditionally: <script>, <style>, inline event
+ * handlers (on*="..."), non-allowlisted URL schemes. <iframe>, <video> and
+ * <object data> are never emitted either: each is replaced by a plain link row
+ * (`a[data-embed]`) to the video / embed (AR-17).
  *
  * URL scheme policy (allowlist, not denylist):
  *  - <a href>: permits http:, https:, protocol-relative (//), and relative
@@ -49,6 +54,13 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     // Comments (`<!--[if mso]> … <![endif]-->`) are markup we never render, and tags inside one must
     // not be read as real elements by the passes below.
     result = stripComments(result)
+    // Embeds (`<iframe>`, `<video>`, `<object data>`) are replaced by a placeholder per embed, and by
+    // a plain link row once the rest of the document has been rewritten (AR-17). This runs before the
+    // script/style strip so an `<iframe srcdoc="<script>…">` goes away whole.
+    val embeds = mutableListOf<EmbedLink>()
+    var embedMarker = "feedembed"
+    while (result.contains(embedMarker)) embedMarker += "x"
+    result = replaceEmbeds(result, baseUrl, embeds, embedMarker)
     result = stripTagWithContent(result, "script")
     result = stripTagWithContent(result, "style")
     result = stripTagWithContent(result, "iframe")
@@ -59,7 +71,142 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
     result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result), baseUrl = baseUrl))
 
+    if (embeds.isNotEmpty()) {
+        result = Regex("${Regex.escape(embedMarker)}(\\d+)_").replace(result) { m ->
+            embeds.getOrNull(m.groupValues[1].toInt())?.let { renderEmbedRow(it) } ?: ""
+        }
+    }
+
     return result
+}
+
+private val EMBED_TAGS = listOf("iframe", "video", "object")
+
+/** Index of the next `<[tag]` in [lower] at or after [from] that really opens that tag (not `<iframes`), or -1. */
+private fun findOpenTag(lower: String, tag: String, from: Int): Int {
+    var i = lower.indexOf("<$tag", from)
+    while (i >= 0) {
+        val after = lower.getOrNull(i + 1 + tag.length)
+        if (after == null || after == '>' || after == '/' || after.isWhitespace()) return i
+        i = lower.indexOf("<$tag", i + 1)
+    }
+    return -1
+}
+
+/**
+ * Index of the `>` that ends the tag opening at [start], ignoring `>` inside quoted attribute values
+ * (an `<iframe srcdoc="<p>…">` is full of them), or -1 when the tag never ends. A quote only opens a
+ * value right after `=`, so a stray apostrophe in an unquoted value does not swallow the document.
+ */
+private fun findTagEnd(html: String, start: Int): Int {
+    var i = start + 1
+    var quote: Char? = null
+    var previous = ' '
+    while (i < html.length) {
+        val c = html[i]
+        if (quote != null) {
+            if (c == quote) quote = null
+        } else if ((c == '"' || c == '\'') && previous == '=') {
+            quote = c
+        } else if (c == '>') {
+            return i
+        }
+        if (quote == null && !c.isWhitespace()) previous = c
+        i++
+    }
+    return -1
+}
+
+/** A URL attribute of an embed as an absolute URL: entity-decoded, relative ones resolved against [baseUrl]. */
+private fun embedUrl(raw: String?, baseUrl: String?): String {
+    val url = normalizeUrlForCheck(decodeHtmlEntities(raw ?: ""))
+    if (url.isEmpty() || url.startsWith("//") || hasScheme(url.lowercase())) return url
+    return resolveRelativeHref(url, baseUrl)
+}
+
+private val SOURCE_TAG = Regex("<source(?=[\\s/>])([^>]*)>", RegexOption.IGNORE_CASE)
+
+/**
+ * Replaces each `<iframe>`, `<video>` and `<object data>` with `[marker]<n>_` and records the link row for it in
+ * [rows] (AR-17); nothing is ever embedded. The element's content (an iframe's raw text, a video's
+ * fallback sentence) goes with it. An element gets no row, and just disappears, when it is hidden
+ * (AR-14), is an iframe with `srcdoc` (no URL to open), is a tracking beacon, or has no usable
+ * `http(s)` URL ([embedLink]). An `<object>` without such a URL is left alone, so its fallback content
+ * survives. An element that nothing closes ends at its opening tag; an opening tag that never ends
+ * drops the rest of the document, like other malformed markup here.
+ */
+private fun replaceEmbeds(html: String, baseUrl: String?, rows: MutableList<EmbedLink>, marker: String): String {
+    val lower = asciiLowercase(html)
+    if (EMBED_TAGS.none { lower.contains("<$it") }) return html
+    val out = StringBuilder()
+    var i = 0
+    while (i < html.length) {
+        var open = -1
+        var tag = ""
+        for (candidate in EMBED_TAGS) {
+            val idx = findOpenTag(lower, candidate, i)
+            if (idx >= 0 && (open < 0 || idx < open)) {
+                open = idx
+                tag = candidate
+            }
+        }
+        if (open < 0) {
+            out.append(html, i, html.length)
+            break
+        }
+        out.append(html, i, open)
+        val tagEnd = findTagEnd(html, open)
+        if (tagEnd < 0) break
+        val rawAttrs = html.substring(open + 1 + tag.length, tagEnd)
+        val attrs = parseAttributes(rawAttrs)
+        fun attr(name: String): String? = attrs.firstOrNull { it.first == name }?.second
+        val close = lower.indexOf("</$tag", tagEnd + 1)
+        val closeEnd = if (close < 0) -1 else html.indexOf('>', close)
+        // Where the element ends: its closing tag, or its opening tag when nothing closes it.
+        val end = if (closeEnd < 0) tagEnd + 1 else closeEnd + 1
+        val inner = if (closeEnd < 0) "" else html.substring(tagEnd + 1, close)
+
+        val hidden = isHiddenElement(rawAttrs)
+        val link: EmbedLink? = when {
+            hidden -> null
+            tag == "iframe" -> {
+                val src = embedUrl(attr("src"), baseUrl)
+                if (attrs.any { it.first == "srcdoc" } || isTrackingImage(src, attr("width"), attr("height"))) null
+                else embedLink(src, attr("title"))
+            }
+            tag == "video" -> {
+                val sourceSrc = SOURCE_TAG.findAll(inner).firstNotNullOfOrNull { m ->
+                    parseAttributes(m.groupValues[1]).firstOrNull { it.first == "src" }?.second?.takeIf { it.isNotBlank() }
+                }
+                val src = embedUrl(attr("src")?.takeIf { it.isNotBlank() } ?: sourceSrc, baseUrl)
+                embedLink(src, attr("title"), EmbedKind.VIDEO, embedUrl(attr("poster"), baseUrl).ifEmpty { null })
+            }
+            else -> embedLink(embedUrl(attr("data"), baseUrl), attr("title"), EmbedKind.OBJECT)
+        }
+        if (tag == "object" && link == null && !hidden) {
+            // Nothing to link to: leave the element for the later passes (its tag goes, its fallback stays).
+            out.append(html, open, tagEnd + 1)
+            i = tagEnd + 1
+            continue
+        }
+        if (link != null) out.append(marker).append(rows.size).append('_').also { rows += link }
+        i = end
+    }
+    return out.toString()
+}
+
+/**
+ * The row for an embed: a plain link (never an iframe) with an optional thumbnail, title, action and
+ * host. Everything dynamic is escaped; the `data-embed*` attributes only exist on what this builds,
+ * because [rewriteTags] keeps none from the article.
+ */
+private fun renderEmbedRow(link: EmbedLink): String = buildString {
+    append("<a data-embed href=\"").append(escapeAttr(link.url)).append("\" target=\"_blank\" rel=\"noopener noreferrer\">")
+    link.thumbnailUrl?.let { append("<img data-embed-thumb src=\"").append(escapeAttr(it)).append("\" alt=\"\" loading=\"lazy\">") }
+    link.title?.let { append("<span data-embed-title>").append(escapeText(it)).append("</span>") }
+    append("<span data-embed-label>").append(escapeText(link.label)).append("</span>")
+    append("<span data-embed-host>").append(escapeText(link.host)).append("</span>")
+    append("</a>")
 }
 
 /**

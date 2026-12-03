@@ -135,4 +135,136 @@ class ReaderMediaTest {
         val caption = images("""<img src="https://e.com/a.png" title="$title">""").single().caption!!
         assertTrue(caption.length <= 1001)
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-17 — embeds become tappable rows
+    // ---------------------------------------------------------------------------
+
+    private fun embeds(html: String, baseUri: String = articleUrl): List<ContentSegment.Embed> =
+        segments(html, baseUri).filterIsInstance<ContentSegment.Embed>()
+
+    /** `text|<Embed label>|text`: the document order of the segments. */
+    private fun shape(html: String, baseUri: String = articleUrl): String =
+        segments(html, baseUri).joinToString("|") { seg ->
+            when (seg) {
+                is ContentSegment.Text -> seg.annotatedString.text
+                is ContentSegment.Embed -> "<${seg.label} ${seg.url}>"
+                else -> "<${seg::class.simpleName}>"
+            }
+        }
+
+    @Test
+    fun ar17_youtubeIframeBecomesAWatchRowBetweenTheParagraphs() {
+        // The doc's verified shape: `<p>before</p><iframe…></iframe><p>after</p>` used to be just before/after.
+        val html = """<p>before</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Never Gonna Give You Up" frameborder="0" allowfullscreen></iframe><p>after</p>"""
+        assertEquals("before|<▶ Watch on YouTube https://www.youtube.com/watch?v=dQw4w9WgXcQ>|after", shape(html))
+        val embed = embeds(html).single()
+        assertEquals("Never Gonna Give You Up", embed.title)
+        assertEquals("youtube.com", embed.host)
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", embed.thumbnailUrl)
+    }
+
+    @Test
+    fun ar17_nocookieAndProtocolRelativeYoutubeIframes() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            embeds("""<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"></iframe>""").single().url,
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            embeds("""<iframe src="//www.youtube.com/embed/dQw4w9WgXcQ?rel=0"></iframe>""").single().url,
+        )
+    }
+
+    @Test
+    fun ar17_vimeoPodcastAndGenericIframes() {
+        assertEquals("https://vimeo.com/123456789", embeds("""<iframe src="https://player.vimeo.com/video/123456789"></iframe>""").single().url)
+        val podcast = embeds("""<iframe src="https://art19.com/shows/x/episodes/y/embed" title="Ep 1"></iframe>""").single()
+        assertEquals("▶ Listen on Art19", podcast.label)
+        val generic = embeds("""<iframe src="https://speakerdeck.com/player/abc"></iframe>""").single()
+        assertEquals("Open embed", generic.label)
+        assertEquals("https://speakerdeck.com/player/abc", generic.url)
+        assertNull(generic.thumbnailUrl)
+        assertNull(generic.title)
+    }
+
+    @Test
+    fun ar17_aRelativeIframeSrcIsResolvedAgainstTheArticleUrl() {
+        assertEquals("https://brooker.co.za/demos/sim.html", embeds("""<iframe src="/demos/sim.html"></iframe>""").single().url)
+    }
+
+    @Test
+    fun ar17_iframesWithoutAUsableUrlGetNoRowAndLeakNoText() {
+        // Dan Luu's widgets (srcdoc), about:blank placeholders, script URLs, trackers.
+        for (iframe in listOf(
+            """<iframe srcdoc="<p>interactive</p>"></iframe>""",
+            """<iframe src="https://example.com/e" srcdoc="<p>x</p>"></iframe>""",
+            """<iframe src="about:blank"></iframe>""",
+            """<iframe src="javascript:alert(1)"></iframe>""",
+            """<iframe src="data:text/html,<p>x</p>"></iframe>""",
+            """<iframe></iframe>""",
+            """<iframe src="https://example.com/p" width="0" height="0"></iframe>""",
+            """<iframe src="https://www.googletagmanager.com/ns.html?id=GTM-ABC"></iframe>""",
+            """<iframe src="https://example.com/e" style="display:none"></iframe>""",
+            """<iframe src="https://example.com/e" hidden></iframe>""",
+        )) {
+            assertEquals(iframe, "a\n\nb", segments("<p>a</p>$iframe<p>b</p>").joinToString("|") { (it as ContentSegment.Text).annotatedString.text })
+            assertTrue(iframe, embeds(iframe).isEmpty())
+        }
+    }
+
+    @Test
+    fun ar17_theFallbackTextInsideAnIframeIsNotRendered() {
+        val html = """<p>a</p><iframe src="https://example.com/e">Your browser does not support iframes</iframe><p>b</p>"""
+        assertFalse(segments(html).filterIsInstance<ContentSegment.Text>().any { it.annotatedString.text.contains("support") })
+        assertEquals(1, embeds(html).size)
+    }
+
+    @Test
+    fun ar17_videoBecomesAPlayRowWithoutItsFallbackText() {
+        // Anno Union shape. Was: "Your browser doesn't support video".
+        val html = """<p>a</p><video controls poster="/img/poster.jpg"><source src="/media/clip.mp4" type="video/mp4"><source src="/media/clip.webm">Your browser doesn't support video</video><p>b</p>"""
+        val embed = embeds(html).single()
+        assertEquals("https://brooker.co.za/media/clip.mp4", embed.url)
+        assertEquals("▶ Play video", embed.label)
+        assertEquals("https://brooker.co.za/img/poster.jpg", embed.thumbnailUrl)
+        assertFalse(segments(html).filterIsInstance<ContentSegment.Text>().any { it.annotatedString.text.contains("support") })
+    }
+
+    @Test
+    fun ar17_videoWithASrcAttributeAndNoSource() {
+        assertEquals("https://cdn.example.com/c.mp4", embeds("""<video src="https://cdn.example.com/c.mp4" controls></video>""").single().url)
+    }
+
+    @Test
+    fun ar17_videoWithoutAnyUrlIsDroppedWithItsFallback() {
+        val segs = segments("""<p>a</p><video controls>Your browser doesn't support video</video><p>b</p>""")
+        assertTrue(segs.none { it is ContentSegment.Embed })
+        assertFalse(segs.filterIsInstance<ContentSegment.Text>().any { it.annotatedString.text.contains("support") })
+    }
+
+    @Test
+    fun ar17_objectWithAnHttpDataUrlBecomesAnOpenEmbedRow() {
+        // Public Object / Psychosomatic: a PDF or SVG in <object>.
+        val embed = embeds("""<object data="/files/paper.pdf" type="application/pdf"><a href="/files/paper.pdf">Download</a></object>""").single()
+        assertEquals("https://brooker.co.za/files/paper.pdf", embed.url)
+        assertEquals("Open embed", embed.label)
+    }
+
+    @Test
+    fun ar17_objectWithoutADataUrlKeepsItsFallbackContent() {
+        val segs = segments("""<object type="application/x-shockwave-flash">Flash is required</object>""")
+        assertTrue(segs.none { it is ContentSegment.Embed })
+        assertEquals("Flash is required", (segs.single() as ContentSegment.Text).annotatedString.text)
+    }
+
+    @Test
+    fun ar17_anIframeInsidePreIsNotCodeAndTablesWithEmbedsAreFlowed() {
+        val inPre = segments("""<pre>code <iframe src="https://example.com/e">raw text</iframe> more</pre>""")
+        assertFalse(inPre.filterIsInstance<ContentSegment.Text>().any { it.annotatedString.text.contains("raw text") })
+        // A table holding an embed is a layout table: flowed, so the embed row survives.
+        val table = segments("""<table><tr><td>a</td><td><iframe src="https://example.com/e"></iframe></td></tr></table>""")
+        assertTrue(table.none { it is ContentSegment.Table })
+        assertEquals(1, table.filterIsInstance<ContentSegment.Embed>().size)
+    }
 }
