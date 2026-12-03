@@ -494,4 +494,58 @@ class ReaderPaneMediaTest {
     fun ar19_anUnclosedAnnotationLosesOnlyItsOwnTag() {
         assertEquals("<p>a</p><p>kept</p>", sanitizeHtml("""<p>a</p><annotation encoding="x"><p>kept</p>"""))
     }
+
+    // -------------------------------------------------------------------------
+    // Review of category C
+    // -------------------------------------------------------------------------
+
+    /** Names of the attributes of every element of [html] once the browser has parsed it. */
+    private fun attributeNames(html: String): Set<String> {
+        val names = mutableSetOf<String>()
+        val all = dom(html).querySelectorAll("*")
+        for (i in 0 until all.length) {
+            val el = all.item(i) as org.w3c.dom.Element
+            for (j in 0 until el.attributes.length) names += el.attributes.item(j)!!.name
+        }
+        return names
+    }
+
+    @Test
+    fun review_anIframeInsideAnAttributeValueCannotInjectAnAttribute() {
+        // The reported exploit: the row's markup was spliced into `alt`, giving the img an `onerror`.
+        val html = """<img src="missing.png" alt="<iframe src='https://evil.com/onerror=alert(1)//'></iframe>">"""
+        val names = attributeNames(html)
+        assertFalse("onerror" in names, "attributes: $names")
+        assertFalse(names.any { it.startsWith("on") }, "attributes: $names")
+        assertFalse(names.any { it.startsWith("data-embed") }, "no row may come out of an attribute: $names")
+        val img = dom(html).querySelector("img")
+        assertNotNull(img)
+        assertNull(img.getAttribute("onerror"))
+    }
+
+    @Test
+    fun review_anIframeInsideAnyAttributeOfAnyTagIsInert() {
+        for (html in listOf(
+            """<a href="https://example.com/x" title="<iframe src='https://evil.com/onerror=alert(1)//'></iframe>">link</a>""",
+            """<p title='<video src="https://evil.com/x.mp4" onerror="alert(1)"></video>'>text</p>""",
+            """<img src="a.png" title="<object data='https://evil.com/onerror=alert(1)//'></object>">""",
+            """<span data-x="<iframe src='https://evil.com/'></iframe>"><iframe src="https://example.com/e"></iframe></span>""",
+        )) {
+            val names = attributeNames(html)
+            assertFalse(names.any { it.startsWith("on") }, "$html -> $names")
+            assertNull(dom(html).querySelector("iframe, object, video, [onerror]"), html)
+        }
+        // The real embed next to such an attribute still gets its row.
+        assertEquals(
+            1,
+            embedRows("""<span data-x="<iframe src='https://evil.com/'></iframe>"><iframe src="https://example.com/e"></iframe></span>""").size,
+        )
+    }
+
+    @Test
+    fun review_aRealEmbedAfterATagWithAGreaterThanInItsAttributeStillGetsItsRow() {
+        val rows = embedRows("""<p title="a > b"><iframe src="https://example.com/e"></iframe></p>""")
+        assertEquals(1, rows.size)
+        assertEquals("https://example.com/e", rows.single().getAttribute("href"))
+    }
 }

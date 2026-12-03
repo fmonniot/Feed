@@ -75,13 +75,39 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
     result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result), baseUrl = baseUrl))
 
-    if (embeds.isNotEmpty()) {
-        result = Regex("${Regex.escape(embedMarker)}(\\d+)_").replace(result) { m ->
-            embeds.getOrNull(m.groupValues[1].toInt())?.let { renderEmbedRow(it) } ?: ""
-        }
-    }
+    if (embeds.isNotEmpty()) result = substituteEmbedRows(result, embeds, embedMarker)
 
     return result
+}
+
+/**
+ * Replaces the placeholders [replaceEmbeds] left with their link rows. Only placeholders in *text*
+ * between tags are replaced; one that ended up inside a tag (in an attribute value) is deleted, so a
+ * row's markup can never be spliced into an attribute (review of AR-17). The scan reuses
+ * [TAG_PATTERN] on the already rewritten output, where every attribute value is escaped and so cannot
+ * contain `>`.
+ */
+private fun substituteEmbedRows(html: String, embeds: List<EmbedLink>, marker: String): String {
+    val markerPattern = Regex("${Regex.escape(marker)}(\\d+)_")
+    val out = StringBuilder()
+    fun text(segment: String) {
+        var last = 0
+        for (m in markerPattern.findAll(segment)) {
+            out.append(segment, last, m.range.first)
+            last = m.range.last + 1
+            val row = embeds.getOrNull(m.groupValues[1].toInt())?.let { renderEmbedRow(it) } ?: continue
+            out.append(row)
+        }
+        out.append(segment, last, segment.length)
+    }
+    var last = 0
+    for (tag in TAG_PATTERN.findAll(html)) {
+        text(html.substring(last, tag.range.first))
+        out.append(markerPattern.replace(tag.value, ""))
+        last = tag.range.last + 1
+    }
+    text(html.substring(last))
+    return out.toString()
 }
 
 private val EMBED_TAGS = listOf("iframe", "video", "object")
@@ -95,6 +121,34 @@ private fun findOpenTag(lower: String, tag: String, from: Int): Int {
         i = lower.indexOf("<$tag", i + 1)
     }
     return -1
+}
+
+/** The embed tag name opening at [at] in [lower] (`<iframe `, `<video>`), or null. */
+private fun embedTagAt(lower: String, at: Int): String? =
+    EMBED_TAGS.firstOrNull { tag ->
+        lower.startsWith("<$tag", at) &&
+            lower.getOrNull(at + 1 + tag.length).let { it == null || it == '>' || it == '/' || it.isWhitespace() }
+    }
+
+/**
+ * The next embed tag at or after [from] that is real markup: tags are skipped whole with a
+ * quote-aware scan, so an `<iframe` inside another tag's attribute value
+ * (`<img alt="<iframe …>">`) is not an embed (review of AR-17). Returns `(-1, "")` when there is none.
+ */
+private fun nextEmbedOutsideTags(html: String, lower: String, from: Int): Pair<Int, String> {
+    var p = from
+    while (true) {
+        val lt = html.indexOf('<', p)
+        if (lt < 0) return -1 to ""
+        embedTagAt(lower, lt)?.let { return lt to it }
+        if (html.getOrNull(lt + 1)?.isLetter() == true) {
+            val end = findTagEnd(html, lt)
+            if (end < 0) return -1 to ""
+            p = end + 1
+        } else {
+            p = lt + 1
+        }
+    }
 }
 
 /**
@@ -145,15 +199,7 @@ private fun replaceEmbeds(html: String, baseUrl: String?, rows: MutableList<Embe
     val out = StringBuilder()
     var i = 0
     while (i < html.length) {
-        var open = -1
-        var tag = ""
-        for (candidate in EMBED_TAGS) {
-            val idx = findOpenTag(lower, candidate, i)
-            if (idx >= 0 && (open < 0 || idx < open)) {
-                open = idx
-                tag = candidate
-            }
-        }
+        val (open, tag) = nextEmbedOutsideTags(html, lower, i)
         if (open < 0) {
             out.append(html, i, html.length)
             break
