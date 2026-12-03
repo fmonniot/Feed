@@ -92,6 +92,7 @@ import eu.monniot.feed.shared.util.DeclaredSize
 import eu.monniot.feed.shared.util.EmbedKind
 import eu.monniot.feed.shared.util.EmbedLink
 import eu.monniot.feed.shared.util.ICON_MAX_PX
+import eu.monniot.feed.shared.util.articleBodyHtml
 import eu.monniot.feed.shared.util.declaredIconSize
 import eu.monniot.feed.shared.util.embedLink
 import eu.monniot.feed.shared.util.imageCaption
@@ -1158,9 +1159,10 @@ fun ReaderScreen(
         if (fontPickerOpen.value) fontPickerOpen.value = false else onBack()
     }
 
-    val bodySegments = remember(article.description, colors.accent, article.url) {
+    val bodySegments = remember(article.description, article.title, colors.accent, article.url) {
         htmlToContentSegments(
-            html = article.description.ifBlank { "<p>${article.excerpt}</p>" },
+            // A first block that only repeats the title is dropped: the title is printed above (AR-24).
+            html = articleBodyHtml(article.description, article.title).ifBlank { "<p>${article.excerpt}</p>" },
             accentColor = colors.accent,
             baseUri = article.url,
         )

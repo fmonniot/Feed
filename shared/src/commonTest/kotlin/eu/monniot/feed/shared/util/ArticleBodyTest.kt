@@ -42,4 +42,66 @@ class ArticleBodyTest {
         assertFalse(isPlainTextBody(""))
         assertTrue(isPlainTextBody("just text"))
     }
+
+    // --- AR-24: the title repeated as the first block ---
+
+    @Test
+    fun ar24_aLeadingH1WithTheTitleIsDropped() {
+        // Marc Brooker 1535 shape.
+        assertEquals(
+            "<p>Body</p>",
+            dropLeadingTitle("<h1>Why Cloud   Matters</h1>\n<p>Body</p>", "Why Cloud Matters"),
+        )
+    }
+
+    @Test
+    fun ar24_h2AndPAreDroppedToo_withEntitiesCaseAndCurlyQuotes() {
+        assertEquals("<p>x</p>", dropLeadingTitle("<h2 class=\"t\">Tom &amp; Jerry&#8217;s</h2><p>x</p>", "tom & jerry's"))
+        assertEquals("<p>x</p>", dropLeadingTitle("<p><strong>The morning paper</strong></p><p>x</p>", "The Morning Paper"))
+        assertEquals("<p>x</p>", dropLeadingTitle("<!-- c --> <h1><a href=\"/p\">A “b” — c</a></h1><p>x</p>", "A \"b\" - c"))
+    }
+
+    @Test
+    fun ar24_onlyTheFirstBlockIsConsidered() {
+        val html = "<p>Intro</p><h1>Title</h1><p>x</p>"
+        assertEquals(html, dropLeadingTitle(html, "Title"))
+        val twice = "<h1>Title</h1><h1>Title</h1><p>x</p>"
+        assertEquals("<h1>Title</h1><p>x</p>", dropLeadingTitle(twice, "Title"))
+    }
+
+    @Test
+    fun ar24_aDifferentHeadingStays() {
+        val html = "<h1>Title, part two</h1><p>x</p>"
+        assertEquals(html, dropLeadingTitle(html, "Title"))
+        assertEquals("<p>x</p>", dropLeadingTitle("<h1>Titles</h1><p>x</p>", "Titles"))
+        assertEquals("<h1>Titles</h1><p>x</p>", dropLeadingTitle("<h1>Titles</h1><p>x</p>", "Title"))
+    }
+
+    @Test
+    fun ar24_aBodyThatWouldBecomeEmptyIsKept() {
+        val onlyTitle = "<h1>Title</h1>"
+        assertEquals(onlyTitle, dropLeadingTitle(onlyTitle, "Title"))
+        assertEquals(onlyTitle + "<p> </p>", dropLeadingTitle(onlyTitle + "<p> </p>", "Title"))
+        // ...but an image after it is content.
+        assertEquals("<img src=\"a.png\">", dropLeadingTitle("<h1>Title</h1><img src=\"a.png\">", "Title"))
+    }
+
+    @Test
+    fun ar24_aParagraphHoldingAnImageIsNotATitle() {
+        val html = "<p><img src=\"a.png\" alt=\"Title\"></p><p>x</p>"
+        assertEquals(html, dropLeadingTitle(html, "Title"))
+    }
+
+    @Test
+    fun ar24_untitledAndBlankTitlesNeverMatch() {
+        val html = "<h1>Untitled</h1><p>x</p>"
+        assertEquals(html, dropLeadingTitle(html, "Untitled"))
+        assertEquals(html, dropLeadingTitle(html, ""))
+    }
+
+    @Test
+    fun ar24_articleBodyHtmlCombinesBothFixes() {
+        assertEquals("<p>x</p>", articleBodyHtml("<h1>T</h1><p>x</p>", "T"))
+        assertEquals("<p>a<br>b</p>", articleBodyHtml("a\nb", "T"))
+    }
 }

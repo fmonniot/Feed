@@ -43,4 +43,17 @@ class ReaderPaneContentTest {
         assertEquals(1, body.querySelectorAll("p").length)
         assertEquals(0, body.querySelectorAll("br").length)
     }
+
+    @Test
+    fun ar24_aBodyHeadingThatRepeatsTheTitleIsNotShownTwice() {
+        val body = render(article("<h1>Why Cloud  Matters</h1><p>The body text</p>", title = "Why Cloud Matters"))
+        assertEquals(0, body.querySelectorAll("h1").length)
+        assertEquals("The body text", body.textContent)
+    }
+
+    @Test
+    fun ar24_aDifferentFirstHeadingIsKept() {
+        val body = render(article("<h1>Part one</h1><p>The body text</p>", title = "Why Cloud Matters"))
+        assertEquals(1, body.querySelectorAll("h1").length)
+    }
 }

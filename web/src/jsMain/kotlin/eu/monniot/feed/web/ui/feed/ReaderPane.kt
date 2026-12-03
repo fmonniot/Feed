@@ -2,7 +2,7 @@ package eu.monniot.feed.web.ui.feed
 
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.FeedViewModel
-import eu.monniot.feed.shared.util.plainTextBodyToHtml
+import eu.monniot.feed.shared.util.articleBodyHtml
 import eu.monniot.feed.web.ui.components.Tone
 import eu.monniot.feed.web.ui.components.inlineReaderNote
 import eu.monniot.feed.web.ui.dom.render
@@ -269,8 +269,9 @@ internal fun TagConsumer<HTMLElement>.renderArticleView(
                 append("text-wrap: pretty;")
             }
             // Inject sanitized HTML
-            // A plain-text body (no tags) keeps its newlines as paragraphs / <br> (AR-21).
-            val sanitized = sanitizeHtml(plainTextBodyToHtml(article.description), baseUrl = article.url)
+            // A plain-text body (no tags) keeps its newlines as paragraphs / <br> (AR-21); a first block that
+            // only repeats the title is dropped, the title is printed above (AR-24).
+            val sanitized = sanitizeHtml(articleBodyHtml(article.description, article.title), baseUrl = article.url)
             unsafe {
                 +sanitized
             }

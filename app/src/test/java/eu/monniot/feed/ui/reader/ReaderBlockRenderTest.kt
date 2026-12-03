@@ -2,8 +2,10 @@ package eu.monniot.feed.ui.reader
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import eu.monniot.feed.shared.ArticleItem
@@ -51,5 +53,20 @@ class ReaderBlockRenderTest {
         composeTestRule.onNodeWithText("above").assertExists()
         composeTestRule.onNodeWithTag(READER_DIVIDER_TAG).assertExists()
         composeTestRule.onNodeWithText("below").assertExists()
+    }
+
+    @Test
+    fun ar24_aBodyHeadingThatRepeatsTheTitleIsNotShownTwice() {
+        // Marc Brooker shape: the body starts with the title as an <h1>.
+        val article = ArticleItem(
+            id = "1", title = "Why Cloud Matters", description = "<h1>Why Cloud  Matters</h1><p>The body text</p>",
+            pubDate = "1h", source = "feed", url = "https://example.com/a", feedTitle = "F", excerpt = "x", minutesToRead = 1,
+        )
+
+        composeTestRule.setContent { FeedTheme { ReaderScreen(article = article, fontSize = 18, onBack = {}) } }
+
+        composeTestRule.onNodeWithText("The body text").assertExists()
+        // Only the reader's own title: the body heading is gone (it would be a second node).
+        composeTestRule.onAllNodesWithText("Why Cloud Matters", substring = true).assertCountEquals(1)
     }
 }
