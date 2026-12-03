@@ -54,11 +54,12 @@ class SharedFeedRepositoryTest {
         isRead: Boolean = false,
         published: Long? = null,
         seq: Long = id.toLong(),
+        title: String? = "Article $id",
     ) = Article(
         id = id,
         feed_id = feedId,
         guid = "guid-$id",
-        title = "Article $id",
+        title = title,
         content = "Content for article $id",
         link = "https://example.com/$id",
         author = null,
@@ -197,6 +198,21 @@ class SharedFeedRepositoryTest {
         assertEquals("Article 42", item.title)
         assertEquals(7, item.feedId)
         assertTrue(item.isRead, "isRead must be mapped")
+    }
+
+    @Test
+    fun ar22_repositoryCleansTitlesForEveryClient() = runTest {
+        // Both clients read through SharedFeedRepository (Room store on Android, in-memory on the web).
+        val store = FakeArticleStore()
+        val repo = makeRepo(store)
+        store.upsert(listOf(
+            makeArticle(1, feedId = 1, published = 300, title = ""),
+            makeArticle(2, feedId = 1, published = 200, title = "Tools &amp; Benchmarking"),
+            makeArticle(3, feedId = 1, published = 100, title = "A  B\nC"),
+        ))
+        val items = repo.observePage(ArticleFilter.All, 0..49).first()
+        assertEquals(listOf("Untitled", "Tools & Benchmarking", "A B C"), items.map { it.title })
+        assertEquals("Untitled", repo.observeArticle(1).first()?.title)
     }
 
     @Test

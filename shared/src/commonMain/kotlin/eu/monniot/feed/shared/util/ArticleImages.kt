@@ -94,13 +94,44 @@ fun inlineImageSize(declared: DeclaredSize?, naturalWidth: Int?, naturalHeight: 
     return DeclaredSize(naturalWidth, naturalHeight)
 }
 
-private val NAMED_ENTITIES = mapOf(
-    "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
-    "hellip" to "…", "mdash" to "—", "ndash" to "–", "lsquo" to "‘", "rsquo" to "’",
-    "ldquo" to "“", "rdquo" to "”", "copy" to "©", "times" to "×", "deg" to "°",
+/** HTML 4 Latin-1 names for U+00A0..U+00FF, in code point order. */
+private val LATIN1_ENTITY_NAMES = (
+    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro " +
+        "para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil " +
+        "Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave " +
+        "Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml " +
+        "igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute " +
+        "thorn yuml"
+    ).split(' ')
+
+/** The named references an article body or title commonly uses (AR-22, AR-25). */
+private val NAMED_ENTITIES: Map<String, String> = buildMap {
+    put("amp", "&"); put("lt", "<"); put("gt", ">"); put("quot", "\""); put("apos", "'")
+    LATIN1_ENTITY_NAMES.forEachIndexed { i, name -> put(name, (0xA0 + i).toChar().toString()) }
+    putAll(
+        mapOf(
+            "hellip" to "…", "mdash" to "—", "ndash" to "–", "lsquo" to "‘", "rsquo" to "’", "sbquo" to "‚",
+            "ldquo" to "“", "rdquo" to "”", "bdquo" to "„", "lsaquo" to "‹", "rsaquo" to "›", "bull" to "•",
+            "trade" to "™", "euro" to "€", "dagger" to "†", "Dagger" to "‡", "permil" to "‰", "prime" to "′",
+            "Prime" to "″", "larr" to "←", "rarr" to "→", "uarr" to "↑", "darr" to "↓", "harr" to "↔",
+            "lArr" to "⇐", "rArr" to "⇒", "hArr" to "⇔", "minus" to "−", "infin" to "∞", "ne" to "≠",
+            "le" to "≤", "ge" to "≥", "asymp" to "≈", "sum" to "∑", "radic" to "√", "ensp" to "\u2002",
+            "emsp" to "\u2003", "thinsp" to "\u2009", "zwnj" to "\u200C", "zwj" to "\u200D", "oelig" to "œ",
+            "OElig" to "Œ", "scaron" to "š", "Scaron" to "Š", "Yuml" to "Ÿ", "fnof" to "ƒ", "circ" to "ˆ",
+            "tilde" to "˜", "hearts" to "♥", "check" to "✓",
+        ),
+    )
+}
+
+/** What the numeric references `&#128;`..`&#159;` mean to a browser (windows-1252, not C1 controls). */
+private val WINDOWS_1252 = mapOf(
+    0x80 to '€', 0x82 to '‚', 0x83 to 'ƒ', 0x84 to '„', 0x85 to '…', 0x86 to '†', 0x87 to '‡', 0x88 to 'ˆ',
+    0x89 to '‰', 0x8A to 'Š', 0x8B to '‹', 0x8C to 'Œ', 0x8E to 'Ž', 0x91 to '‘', 0x92 to '’', 0x93 to '“',
+    0x94 to '”', 0x95 to '•', 0x96 to '–', 0x97 to '—', 0x98 to '˜', 0x99 to '™', 0x9A to 'š', 0x9B to '›',
+    0x9C to 'œ', 0x9E to 'ž', 0x9F to 'Ÿ',
 )
 
-private val ENTITY = Regex("&(?:#[xX]([0-9a-fA-F]{1,6})|#([0-9]{1,7})|([a-zA-Z]{2,8}));")
+private val ENTITY = Regex("&(?:#[xX]([0-9a-fA-F]{1,6})|#([0-9]{1,7})|([a-zA-Z][a-zA-Z0-9]{1,9}));")
 
 /**
  * Decodes the character references an HTML attribute value may contain: the common named ones
@@ -123,6 +154,7 @@ fun decodeHtmlEntities(raw: String): String {
 }
 
 private fun codePointToString(cp: Int): String? = when {
+    cp in WINDOWS_1252 -> WINDOWS_1252.getValue(cp).toString()
     cp == 0 || cp > 0x10FFFF || cp in 0xD800..0xDFFF -> null
     cp < 0x10000 -> cp.toChar().toString()
     else -> {

@@ -8,6 +8,7 @@ import eu.monniot.feed.shared.api.FeedParseError
 import eu.monniot.feed.shared.api.OpmlImportResult
 import eu.monniot.feed.shared.sync.ArticleFilter
 import eu.monniot.feed.shared.sync.FeedMeta
+import eu.monniot.feed.shared.util.cleanTitle
 import eu.monniot.feed.shared.util.epochSecondsToInstant
 import eu.monniot.feed.shared.util.excerpt
 import eu.monniot.feed.shared.util.feedHue
@@ -37,7 +38,7 @@ fun Article.toArticleItem(feedsById: Map<Int, FeedMeta>): ArticleItem {
     val feed = feedsById[feed_id]
     return ArticleItem(
         id = id.toString(),
-        title = title ?: "Untitled",
+        title = cleanTitle(title),
         description = content.orEmpty(),
         pubDate = published?.let { getRelativeTime(epochSecondsToInstant(it)) } ?: "",
         source = "Feed",
