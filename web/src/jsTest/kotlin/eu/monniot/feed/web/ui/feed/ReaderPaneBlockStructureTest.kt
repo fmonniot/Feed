@@ -269,4 +269,19 @@ class ReaderPaneBlockStructureTest {
             sanitizeHtml("""<blockquote class="twitter-tweet" data-lang="en" style="x"><p>q</p></blockquote>"""),
         )
     }
+
+    // -------------------------------------------------------------------------
+    // Review of category A
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun review_xmpAfterALengthChangingLowercaseCharacter() {
+        // "İ".lowercase() is two chars, which used to shift every later index.
+        assertEquals("İstanbul <pre>code</pre>", sanitizeHtml("İstanbul <xmp>code</xmp>"))
+    }
+
+    @Test
+    fun review_scriptStrippingAfterALengthChangingLowercaseCharacter() {
+        assertEquals("İstanbul <p>ok</p>", sanitizeHtml("İstanbul <script>alert(1)</script><p>ok</p>"))
+    }
 }

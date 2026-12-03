@@ -48,12 +48,19 @@ fun sanitizeHtml(html: String): String {
 }
 
 /**
+ * Lowercases ASCII letters only, so the result has the same length as [s] and its indices stay
+ * valid for slicing [s]. (`String.lowercase()` can change the length: `"İ"` becomes two chars.)
+ */
+private fun asciiLowercase(s: String): String =
+    buildString(s.length) { s.forEach { append(if (it in 'A'..'Z') it + 32 else it) } }
+
+/**
  * Rewrites `<xmp>code</xmp>` to `<pre>` + HTML-escaped code + `</pre>`. Everything inside `<xmp>`
  * is literal text per the HTML spec, so it is escaped rather than parsed. An unterminated `<xmp>`
  * runs to the end of the document, as in browsers.
  */
 private fun convertXmpToPre(html: String): String {
-    val lower = html.lowercase()
+    val lower = asciiLowercase(html)
     if (!lower.contains("<xmp")) return html
     val out = StringBuilder()
     var i = 0
@@ -91,7 +98,7 @@ private fun convertXmpToPre(html: String): String {
 private fun stripTagWithContent(html: String, tagName: String): String {
     val result = StringBuilder()
     var i = 0
-    val lowerHtml = html.lowercase()
+    val lowerHtml = asciiLowercase(html)
     val openTag = "<$tagName"
     val closeTag = "</$tagName>"
 
