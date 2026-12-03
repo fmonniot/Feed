@@ -30,7 +30,7 @@ const val READER_CODE_TAG = "reader_code"
  * @param fontSize the reader's body font size in sp (the user preference); the code spans are `em`
  *   sizes of it (AR-29).
  * @param onTextLayout receives the text layout (the reader scrolls to in-page anchors with it).
- * @param textModifier applied to the text itself (position tracking for anchor scrolling).
+ * @param textModifier applied to the text itself, inside the block's padding (position tracking for anchor scrolling).
  */
 @Composable
 fun ReaderCodeBlock(
@@ -61,9 +61,12 @@ fun ReaderCodeBlock(
                 letterSpacing = 0.sp,
                 color = colors.ink,
             ),
-            modifier = textModifier
+            // [textModifier] comes last: position tracking must measure the text itself, below the
+            // padding, or an in-page anchor scroll lands 10dp too high.
+            modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .then(textModifier),
         )
     }
 }

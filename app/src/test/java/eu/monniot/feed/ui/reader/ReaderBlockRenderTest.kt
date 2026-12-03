@@ -3,6 +3,8 @@ package eu.monniot.feed.ui.reader
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -105,5 +107,28 @@ class ReaderBlockRenderTest {
         composeTestRule.onNodeWithTag(READER_CODE_TAG).assertExists()
         composeTestRule.onNodeWithText("above").assertExists()
         composeTestRule.onNodeWithText("below").assertExists()
+    }
+
+    @Test
+    fun review_theCodeTextIsTrackedBelowThePanelPadding() {
+        // Anchor scrolling uses the tracked position: it must be the text's, not the panel's.
+        val code = htmlToContentSegments("<pre>x = 1</pre>", Color.Blue).single() as ContentSegment.Text
+        var textTop = -1f
+        var density = 1f
+
+        composeTestRule.setContent {
+            FeedTheme {
+                density = androidx.compose.ui.platform.LocalDensity.current.density
+                ReaderCodeBlock(
+                    segment = code, fontSize = 18,
+                    textModifier = androidx.compose.ui.Modifier.onGloballyPositioned { textTop = it.positionInRoot().y },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val panelTop = composeTestRule.onNodeWithTag(READER_CODE_TAG).fetchSemanticsNode().boundsInRoot.top
+        // 10dp of padding inside the panel (the panel itself sits below its own 8dp outer padding).
+        assertEquals(10f * density, textTop - panelTop, 0.5f)
     }
 }
