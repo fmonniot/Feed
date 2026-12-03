@@ -361,4 +361,49 @@ class ReaderBlockStructureTest {
         // browser shows; keep rendering it (Rust Blog 15586).
         assertEquals("before\n\nNOSCRIPT TEXT", render("<p>before</p><noscript>NOSCRIPT TEXT</noscript>"))
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-06 — code: <xmp>, nbsp-indented div code, <pre> with block children
+    // ---------------------------------------------------------------------------
+
+    private fun hasMonospace(text: androidx.compose.ui.text.AnnotatedString, from: Int, to: Int) =
+        text.spanStyles.any {
+            it.item.fontFamily == androidx.compose.ui.text.font.FontFamily.Monospace && it.start <= from && it.end >= to
+        }
+
+    @Test
+    fun ar06_xmpContentIsRenderedAsACodeBlock() {
+        // Was: nothing at all (jsoup keeps <xmp> content as raw data, not text nodes)
+        val code = "int x = a < b;\n  return x;"
+        val text = firstText("<p>before</p><xmp>$code</xmp><p>after</p>")
+        assertEquals("before\n\n$code\n\nafter", text.text)
+        val start = text.text.indexOf("int x")
+        assertEquals(true, hasMonospace(text, start, start + code.length))
+    }
+
+    @Test
+    fun ar06_xmpKeepsMarkupLiterally() {
+        assertEquals("<b>not bold</b>", render("<xmp><b>not bold</b></xmp>"))
+    }
+
+    @Test
+    fun ar06_nbspIndentedDivCodeKeepsOneLinePerDiv() {
+        // Android Developers' Blog 4244/4251: code lines are <div>s indented with &nbsp;
+        val html = "<div>void f() {</div><div>&nbsp;&nbsp;g();</div><div>}</div>"
+        assertEquals("void f() {\n\u00a0\u00a0g();\n}", render(html))
+    }
+
+    @Test
+    fun ar06_preWithDivChildrenDoesNotDoubleTheBreaks() {
+        val html = "<pre><div>a</div><div>b</div></pre><p>after</p>"
+        assertEquals("a\nb\n\nafter", render(html))
+    }
+
+    @Test
+    fun ar06_preWithHighlightedSpansKeepsTextAndIndent() {
+        val html = """<pre><span class="k">fun</span> <span class="n">main</span>() {
+    println(1)
+}</pre>"""
+        assertEquals("fun main() {\n    println(1)\n}", render(html))
+    }
 }

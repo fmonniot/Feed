@@ -34,7 +34,9 @@ fun sanitizeHtml(html: String): String {
     // Step 1: Strip dangerous whole-element tags (script/style/iframe) with their content.
     // Using a character-by-character approach to avoid DOT_MATCHES_ALL which is
     // not available in Kotlin/JS (see: KT-22168).
-    var result = html
+    // Step 0: <xmp> (obsolete "show the markup literally") becomes an escaped <pre>, before any
+    // tag handling can mistake the code's own `<`/`>` for markup (AR-06).
+    var result = convertXmpToPre(html)
     result = stripTagWithContent(result, "script")
     result = stripTagWithContent(result, "style")
     result = stripTagWithContent(result, "iframe")
@@ -43,6 +45,41 @@ fun sanitizeHtml(html: String): String {
     result = rewriteTags(result)
 
     return result
+}
+
+/**
+ * Rewrites `<xmp>code</xmp>` to `<pre>` + HTML-escaped code + `</pre>`. Everything inside `<xmp>`
+ * is literal text per the HTML spec, so it is escaped rather than parsed. An unterminated `<xmp>`
+ * runs to the end of the document, as in browsers.
+ */
+private fun convertXmpToPre(html: String): String {
+    val lower = html.lowercase()
+    if (!lower.contains("<xmp")) return html
+    val out = StringBuilder()
+    var i = 0
+    while (i < html.length) {
+        val open = Regex("<xmp(?=[\\s>/])").find(lower, i)
+        if (open == null) {
+            out.append(html, i, html.length)
+            break
+        }
+        out.append(html, i, open.range.first)
+        val tagEnd = html.indexOf('>', open.range.first)
+        if (tagEnd == -1) {
+            // Malformed opening tag: drop the rest rather than leak a half tag.
+            break
+        }
+        val close = lower.indexOf("</xmp", tagEnd + 1)
+        val contentEnd = if (close == -1) html.length else close
+        val content = html.substring(tagEnd + 1, contentEnd)
+        out.append("<pre>")
+        out.append(content.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+        out.append("</pre>")
+        if (close == -1) break
+        val closeEnd = html.indexOf('>', close)
+        i = if (closeEnd == -1) html.length else closeEnd + 1
+    }
+    return out.toString()
 }
 
 /**

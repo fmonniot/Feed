@@ -205,4 +205,42 @@ class ReaderPaneBlockStructureTest {
     fun ar05_customTagsAndNoscriptKeepTheirText() {
         assertEquals("a b c", sanitizeHtml("""<read-more>a</read-more> <name content="IMG">b</name> <noscript>c</noscript>"""))
     }
+
+    // -------------------------------------------------------------------------
+    // AR-06 — code: <xmp>, nbsp-indented div code, <pre> with block children
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar06_xmpBecomesAnEscapedPre() {
+        // ONGOING DEV 13335 shape: the code contains angle brackets that must stay literal.
+        val result = sanitizeHtml("<p>before</p><xmp>if (a < b && c > d) {\n  x();\n}</xmp><p>after</p>")
+        assertEquals("<p>before</p><pre>if (a &lt; b &amp;&amp; c &gt; d) {\n  x();\n}</pre><p>after</p>", result)
+    }
+
+    @Test
+    fun ar06_xmpMarkupIsNotParsedAsElements() {
+        val body = dom("<xmp><b>not bold</b><script>alert(1)</script></xmp>")
+        val pre = body.firstElementChild!!
+        assertEquals("PRE", pre.tagName)
+        assertEquals("<b>not bold</b><script>alert(1)</script>", pre.textContent)
+        assertEquals(0, pre.children.length)
+    }
+
+    @Test
+    fun ar06_unterminatedAndUppercaseXmpAreHandled() {
+        assertEquals("<pre>a &lt; b</pre>", sanitizeHtml("<XMP class=\"c\">a < b"))
+        assertEquals("<pre>x</pre><p>y</p>", sanitizeHtml("<xmp>x</XMP><p>y</p>"))
+    }
+
+    @Test
+    fun ar06_nbspIndentedDivCodeKeepsItsLinesAndIndent() {
+        val input = "<div>void f() {</div><div>&nbsp;&nbsp;g();</div><div>}</div>"
+        assertEquals(input, sanitizeHtml(input))
+    }
+
+    @Test
+    fun ar06_preWithHighlightSpansKeepsTextAndWhitespace() {
+        val result = sanitizeHtml("<pre><span class=\"k\">fun</span> main() {\n    x()\n}</pre>")
+        assertEquals("<pre>fun main() {\n    x()\n}</pre>", result)
+    }
 }

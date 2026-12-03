@@ -82,6 +82,7 @@ import eu.monniot.feed.ui.theme.LocalFeedTypography
 import eu.monniot.feed.ui.theme.SourceSerif4
 import eu.monniot.feed.ui.theme.tokens
 import org.jsoup.Jsoup
+import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
@@ -524,7 +525,9 @@ fun htmlToContentSegments(
                         node.childNodes().forEach { appendNode(it) }
                     }
                 }
-                "pre" -> {
+                // <xmp> is obsolete "preformatted, markup shown literally": jsoup keeps its
+                // content as raw data rather than text nodes, so it needs the DataNode case below.
+                "pre", "xmp" -> {
                     startBlock(2)
                     withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
                         // Preserve whitespace: use wholeText for text nodes inside <pre>
@@ -532,6 +535,7 @@ fun htmlToContentSegments(
                         fun appendPreNode(n: Node) {
                             when {
                                 n is TextNode -> appendText(n.wholeText)
+                                n is DataNode -> appendText(n.wholeData)
                                 n is Element -> {
                                     val preTag = n.tagName().lowercase()
                                     if (preTag == "br") {
