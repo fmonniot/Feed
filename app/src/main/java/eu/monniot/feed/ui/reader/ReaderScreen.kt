@@ -35,11 +35,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,7 +51,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +58,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -1176,54 +1176,54 @@ fun ReaderScreen(
                 // AnnotatedString/Text, so inline <img> elements can be rendered with Coil's
                 // AsyncImage in their original document position, alongside text segments.
                 CompositionLocalProvider(LocalUriHandler provides bodyUriHandler) {
-                bodySegments.forEachIndexed { index, segment ->
-                    when (segment) {
-                        is ContentSegment.Text -> {
-                            Text(
-                                text = segment.annotatedString,
-                                onTextLayout = { segmentLayouts[index] = it },
-                                style = TextStyle(
-                                    fontFamily = SourceSerif4,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = fontSize.sp,
-                                    lineHeight = (fontSize * 1.65).sp,
-                                    letterSpacing = 0.sp,
-                                    color = colors.ink,
-                                    textAlign = TextAlign.Justify,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onGloballyPositioned { segmentCoordinates[index] = it },
-                            )
-                        }
-                        is ContentSegment.Table -> {
-                            ReaderTable(
-                                table = segment,
-                                fontSize = fontSize,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
-                        }
-                        is ContentSegment.Divider -> {
-                            HorizontalDivider(
-                                modifier = Modifier
-                                    .padding(vertical = 16.dp)
-                                    .testTag(READER_DIVIDER_TAG),
-                                thickness = 1.dp,
-                                color = colors.border,
-                            )
-                        }
-                        is ContentSegment.Image -> {
-                            AsyncImage(
-                                model = segment.src,
-                                contentDescription = segment.alt.ifBlank { null },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                contentScale = ContentScale.FillWidth,
-                            )
+                    bodySegments.forEachIndexed { index, segment ->
+                        when (segment) {
+                            is ContentSegment.Text -> {
+                                Text(
+                                    text = segment.annotatedString,
+                                    onTextLayout = { segmentLayouts[index] = it },
+                                    style = TextStyle(
+                                        fontFamily = SourceSerif4,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = fontSize.sp,
+                                        lineHeight = (fontSize * 1.65).sp,
+                                        letterSpacing = 0.sp,
+                                        color = colors.ink,
+                                        textAlign = TextAlign.Justify,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { segmentCoordinates[index] = it },
+                                )
+                            }
+                            is ContentSegment.Table -> {
+                                ReaderTable(
+                                    table = segment,
+                                    fontSize = fontSize,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                            is ContentSegment.Divider -> {
+                                HorizontalDivider(
+                                    modifier = Modifier
+                                        .padding(vertical = 16.dp)
+                                        .testTag(READER_DIVIDER_TAG),
+                                    thickness = 1.dp,
+                                    color = colors.border,
+                                )
+                            }
+                            is ContentSegment.Image -> {
+                                AsyncImage(
+                                    model = segment.src,
+                                    contentDescription = segment.alt.ifBlank { null },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    contentScale = ContentScale.FillWidth,
+                                )
+                            }
                         }
                     }
-                }
                 }
 
                 // Footer: 28dp below body, 18dp top padding, 1px top border, sans 11sp ink3
