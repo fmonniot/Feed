@@ -23,6 +23,8 @@ import kotlinx.html.span
 import kotlinx.html.unsafe
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.MouseEvent
 
 private const val READER_PANE_CONTENT_ID = "reader-pane-content"
 
@@ -384,11 +386,21 @@ private fun wireReaderActions(article: ArticleItem, viewModel: FeedViewModel) {
  * would navigate away from the article. Exposed as `internal` for testing.
  */
 internal fun wireReaderBodyAnchors(body: HTMLElement) {
+    val selector = "a[href^=\"#$ANCHOR_ID_PREFIX\"]"
+    fun anchorOf(event: Event): Element? = (event.target as? Element)?.closest(selector)
+
     body.addEventListener("click", { event ->
-        val link = (event.target as? Element)?.closest("a[href^=\"#$ANCHOR_ID_PREFIX\"]") ?: return@addEventListener
+        val link = anchorOf(event) ?: return@addEventListener
         event.preventDefault()
+        val mouse = event as? MouseEvent
+        // Ctrl/cmd/shift/alt-click would open `<app-url>#article-anchor-x` in a new tab or window:
+        // cancelled, and not scrolled either (the reader the person asked to keep is this one).
+        if (mouse != null && (mouse.ctrlKey || mouse.metaKey || mouse.shiftKey || mouse.altKey)) return@addEventListener
         val id = link.getAttribute("href")?.removePrefix("#") ?: return@addEventListener
         // The sanitizer only emits ids made of letters, digits and `_-.:`, so this selector is safe.
         body.querySelector("[id=\"$id\"]")?.scrollIntoView()
     })
+    // Middle-click opens the link in a background tab: cancelled too. (The browser's own "open link in
+    // new tab" context-menu entry cannot be intercepted and still lands on the app's URL.)
+    body.addEventListener("auxclick", { event -> if (anchorOf(event) != null) event.preventDefault() })
 }

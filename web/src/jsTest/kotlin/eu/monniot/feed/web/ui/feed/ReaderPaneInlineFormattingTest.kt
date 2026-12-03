@@ -461,4 +461,56 @@ class ReaderPaneInlineFormattingTest {
             assertTrue(body.querySelector("[id=\"$id\"]") != null, "no element with id $id")
         }
     }
+
+    /** A scrolling reader pane with a footnote link at the top and its note far below. */
+    private fun withFootnoteReader(block: (scroller: HTMLElement, link: org.w3c.dom.Element) -> Unit) {
+        val scroller = document.createElement("div") as HTMLElement
+        scroller.setAttribute("style", "height:100px;overflow-y:auto;position:fixed;top:0;left:0;width:300px")
+        val body = document.createElement("div") as HTMLElement
+        body.innerHTML = sanitizeHtml("""<p><a href="#fn1">1</a></p><div></div><ol><li id="fn1">note</li></ol>""")
+        (body.querySelector("div") as HTMLElement).style.height = "2000px"
+        scroller.appendChild(body)
+        document.body!!.appendChild(scroller)
+        try {
+            wireReaderBodyAnchors(body)
+            block(scroller, body.querySelector("a")!!)
+        } finally {
+            document.body!!.removeChild(scroller)
+        }
+    }
+
+    @Test
+    fun review_modifiedClicksAreCancelledAndDoNotNavigate() {
+        withFootnoteReader { scroller, link ->
+            val hashBefore = window.location.hash
+            val event = org.w3c.dom.events.MouseEvent(
+                "click", org.w3c.dom.events.MouseEventInit(ctrlKey = true, bubbles = true, cancelable = true),
+            )
+            link.dispatchEvent(event)
+            assertTrue(event.defaultPrevented, "ctrl-click must not open a new tab at the app URL")
+            assertEquals(hashBefore, window.location.hash)
+            assertEquals(0.0, scroller.scrollTop, "a modified click does not scroll")
+        }
+    }
+
+    @Test
+    fun review_middleClickIsCancelled() {
+        withFootnoteReader { _, link ->
+            val event = org.w3c.dom.events.MouseEvent(
+                "auxclick", org.w3c.dom.events.MouseEventInit(button = 1, bubbles = true, cancelable = true),
+            )
+            link.dispatchEvent(event)
+            assertTrue(event.defaultPrevented, "middle-click must not open a background tab")
+        }
+    }
+
+    @Test
+    fun review_plainClickStillScrolls() {
+        withFootnoteReader { scroller, link ->
+            val event = org.w3c.dom.events.MouseEvent("click", org.w3c.dom.events.MouseEventInit(bubbles = true, cancelable = true))
+            link.dispatchEvent(event)
+            assertTrue(event.defaultPrevented)
+            assertTrue(scroller.scrollTop > 500, "scrollTop=${scroller.scrollTop}")
+        }
+    }
 }
