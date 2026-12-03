@@ -34,7 +34,7 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 
 | Category | Items | Status |
 |---|---|---|
-| A. Block structure | AR-01 … AR-07 | implemented |
+| A. Block structure | AR-01 … AR-07 | reviewed |
 | B. Inline formatting and links | AR-08 … AR-11, AR-14 | todo |
 | C. Images and media | AR-12, 13, 15, 16, 17, 19 | todo |
 | D. Content, metadata, list-level | AR-21 … AR-25, 28 … 32 | todo |
@@ -77,7 +77,7 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 
 **Review log** (one line per category review: date, findings count, fix commits):
 
-- _(none yet)_
+- A: 2026-12-02, 6 findings (1 important, 5 nit), fixed in d634af3a, 5904c60b, 080dd464, 0672c34d, a6075137
 
 ## Summary table
 
