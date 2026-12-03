@@ -297,6 +297,18 @@ private fun AnnotatedString.trimNewlines(): AnnotatedString {
     return if (end <= start) AnnotatedString("") else subSequence(start, end)
 }
 
+/**
+ * True when [node] sits in a block (not an inline `<span>`/`<b>`) whose children are all blank text,
+ * non-breaking spaces or `<br>`: nothing but spacing.
+ */
+private fun isSpacerParent(node: Node): Boolean {
+    val parent = node.parent() as? Element ?: return false
+    if (parent.tag().isInline) return false
+    return parent.childNodes().all { sibling ->
+        (sibling is TextNode && isBlankOrNbsp(sibling.wholeText)) || (sibling is Element && sibling.tagName().equals("br", ignoreCase = true))
+    }
+}
+
 /** True for text that is only whitespace and non-breaking spaces (`<p>&nbsp;</p>`). */
 private fun isBlankOrNbsp(text: String): Boolean = text.all { it.isWhitespace() || it == '\u00A0' }
 
@@ -743,7 +755,10 @@ private fun convertHtml(
                 // A whitespace-only node at a block boundary (the newline between
                 // two <div>s, say) is source formatting, not content.
                 // `<p>&nbsp;</p>` spacers are the same kind of formatting (AR-28).
-                if (isBlankOrNbsp(node.wholeText) && (builder.length == 0 || pendingNl > 0 || tailNl > 0)) return
+                // Non-breaking spaces count as formatting only in a spacer (`<p>&nbsp;</p>`, `<p>&nbsp;<br></p>`):
+                // elsewhere (`<br><span>&nbsp;&nbsp;</span>text`) they are deliberate indentation.
+                val spacer = node.isBlank || (isBlankOrNbsp(node.wholeText) && isSpacerParent(node))
+                if (spacer && (builder.length == 0 || pendingNl > 0 || tailNl > 0)) return
                 appendText(node.wholeText)
             }
             node is Element -> when (val tag = node.tagName().lowercase()) {

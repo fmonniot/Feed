@@ -211,4 +211,17 @@ class ReaderContentTest {
         val table = segments(html).single() as ContentSegment.Table
         assertEquals("Run:\n\nmake\n\nthen wait", table.rows[0][0].text.text)
     }
+
+    @Test
+    fun review_nbspIndentationAfterABreakIsKept() {
+        // Deliberate indentation: the NBSPs sit in their own element or text node.
+        assertEquals("first line\n\u00A0\u00A0\u00A0\u00A0indented", render("first line<br><span>&nbsp;&nbsp;&nbsp;&nbsp;</span>indented"))
+        assertEquals("first line\n\u00A0\u00A0indented", render("first line<br>&nbsp;&nbsp;indented"))
+        assertEquals("first line\n\u00A0\u00A0indented", render("first line<br>&nbsp;&nbsp;<b>indented</b>"))
+    }
+
+    @Test
+    fun review_spacerParagraphsWithNbspAndBrStillCollapse() {
+        assertEquals("a\n\nb", render("<p>a</p><p>&nbsp;<br></p><p>&nbsp;</p><p>b</p>"))
+    }
 }
