@@ -62,4 +62,47 @@ class ArticleMetaTest {
         assertEquals("’ … €", decodeHtmlEntities("&#146; &#133; &#128;"))
         assertEquals("&unknownname; &#0;", decodeHtmlEntities("&unknownname; &#0;"))
     }
+
+    // --- AR-23: dates ---
+
+    private val now = 1_800_000_000L // 2027-01-15
+    private val fetched = now - 3_600
+
+    @Test
+    fun ar23_aPlausiblePublishedDateIsKept() {
+        assertEquals(now - 86_400 * 3, effectivePublished(now - 86_400 * 3, fetched, now))
+        // A little post-dating (under a day) is normal.
+        assertEquals(now + 3_600, effectivePublished(now + 3_600, fetched, now))
+    }
+
+    @Test
+    fun ar23_yearOne_epoch_andFarFutureFallBackToFetchedAt() {
+        // Guillaume Bogard 13469: Go zero date; Peace Maker 12949: 0; Crystal 5110: 2027-07-02 read in 2026.
+        assertEquals(fetched, effectivePublished(-62_135_596_800L, fetched, now))
+        assertEquals(fetched, effectivePublished(0L, fetched, now))
+        assertEquals(fetched, effectivePublished(now + 86_400L * 200, fetched, now))
+        assertEquals(fetched, effectivePublished(null, fetched, now))
+    }
+
+    @Test
+    fun ar23_noUsableDateAtAllIsNull() {
+        assertEquals(null, effectivePublished(0L, null, now))
+        assertEquals(null, effectivePublished(null, 0L, now))
+        assertEquals(null, effectivePublished(-62_135_596_800L, now + 86_400L * 400, now))
+    }
+
+    @Test
+    fun ar23_theMappedArticleShowsTheFallbackDate() {
+        fun article(published: Long?, fetchedAt: Long?) = Article(
+            id = 1, feed_id = 1, guid = "g", title = "t", content = "c", link = null, author = null,
+            published = published, is_read = false, fetched_at = fetchedAt,
+        )
+        val feeds = emptyMap<Int, FeedMeta>()
+        assertEquals("2 days ago", article(-62_135_596_800L, now - 86_400 * 2).toArticleItem(feeds, now).pubDate)
+        assertEquals("1 hour ago", article(0L, now - 3_600).toArticleItem(feeds, now).pubDate)
+        assertEquals("3 days ago", article(now - 86_400 * 3, now).toArticleItem(feeds, now).pubDate)
+        assertEquals("", article(0L, null).toArticleItem(feeds, now).pubDate)
+        // Was "in 7 months"-style output pinned to the top: the future date reads as fetched.
+        assertEquals("just now", article(now + 86_400L * 200, now).toArticleItem(feeds, now).pubDate)
+    }
 }

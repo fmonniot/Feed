@@ -26,3 +26,23 @@ fun cleanTitle(raw: String?): String {
     }
     return if (sb.isEmpty()) UNTITLED else sb.toString()
 }
+
+/** 1990-01-01T00:00:00Z: nothing in a feed is older (year 0001 and the 1970 epoch are "no date" markers). */
+const val EARLIEST_VALID_PUBLISHED = 631_152_000L
+
+/** How far past "now" a published date may be before it is a bug upstream, not a post-dated entry. */
+const val FUTURE_TOLERANCE_SECONDS = 86_400L
+
+private fun isPlausibleTimestamp(seconds: Long, nowSeconds: Long): Boolean =
+    seconds in EARLIEST_VALID_PUBLISHED..(nowSeconds + FUTURE_TOLERANCE_SECONDS)
+
+/**
+ * The timestamp (epoch seconds) an article is dated with (AR-23): its `published` date unless that is
+ * missing or implausible (year 0001 / Go zero date, the 1970 epoch, or more than a day past [nowSeconds]),
+ * then the time it was fetched, and null when neither is usable (no date is shown).
+ */
+fun effectivePublished(published: Long?, fetchedAt: Long?, nowSeconds: Long): Long? = when {
+    published != null && isPlausibleTimestamp(published, nowSeconds) -> published
+    fetchedAt != null && isPlausibleTimestamp(fetchedAt, nowSeconds) -> fetchedAt
+    else -> null
+}
