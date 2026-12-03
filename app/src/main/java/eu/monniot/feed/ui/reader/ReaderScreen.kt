@@ -58,6 +58,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextDecoration
@@ -161,6 +162,18 @@ private sealed class OpenSpan {
  * font-size preference. (`<h2>`/`<h3>` still use fixed `sp` values: AR-29.)
  */
 private val H1_FONT_SIZE = 1.35.em
+
+/** `<sup>`/`<sub>` size relative to the surrounding text (AR-08). */
+private val SCRIPT_FONT_SIZE = 0.75.em
+
+/** `<small>` size relative to the surrounding text (AR-08). */
+private val SMALL_FONT_SIZE = 0.85.em
+
+/** `<mark>` background: translucent amber, readable on both light and dark reader themes (AR-08). */
+private val MARK_BACKGROUND = Color(0x66FFD54F)
+
+/** A thin gap kept between a word and a footnote marker (`word<sup><a>1</a></sup>`), so they don't read as one token (AR-08). */
+private const val FOOTNOTE_GAP = "\u2009"
 
 /** Left indent of a `<blockquote>`, per nesting level, in em (AR-07). */
 private const val QUOTE_INDENT_EM = 1.25f
@@ -309,6 +322,22 @@ fun htmlToContentSegments(
     var frame: ParaFrame? = null
     var lastStyled = false
 
+    // Active text decorations (AR-08). A span's `textDecoration` replaces its parent's instead
+    // of adding to it, so `<a><del>x</del></a>` needs an explicit underline + line-through.
+    var underlineDepth = 0
+    var strikeDepth = 0
+
+    /** Last character written on the current builder (null at the start of a segment). */
+    var lastChar: Char? = null
+
+    /** The decoration for text inside the currently open `<u>`/`<del>`/links, or null for none. */
+    fun activeDecoration(): TextDecoration? = when {
+        underlineDepth > 0 && strikeDepth > 0 -> TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+        underlineDepth > 0 -> TextDecoration.Underline
+        strikeDepth > 0 -> TextDecoration.LineThrough
+        else -> null
+    }
+
     /** True right after a list marker: the item's first block must continue the marker's line. */
     var atItemStart = false
 
@@ -378,6 +407,7 @@ fun htmlToContentSegments(
         beforeContent()
         atItemStart = isMarker
         builder.append(text)
+        lastChar = text.last()
         val trailing = text.length - text.trimEnd('\n').length
         tailNl = if (trailing == text.length) tailNl + trailing else trailing
     }
@@ -413,6 +443,7 @@ fun htmlToContentSegments(
         builder = AnnotatedString.Builder()
         pendingNl = 0
         tailNl = 0
+        lastChar = null
         lastStyled = false
         atItemStart = false
         for (span in openSpans) {
@@ -443,11 +474,24 @@ fun htmlToContentSegments(
         builder.pop()
     }
 
+    /** A decorating scope (`<u>`, `<del>`): [style] gets the combined decoration of every open decorating scope. */
+    fun withDecorationScope(strike: Boolean, style: SpanStyle, block: () -> Unit) {
+        if (strike) strikeDepth++ else underlineDepth++
+        withStyleScope(style.merge(SpanStyle(textDecoration = activeDecoration())), block)
+        if (strike) strikeDepth-- else underlineDepth--
+    }
+
     fun withLinkScope(href: String, block: () -> Unit) {
-        val annotation = LinkAnnotation.Url(url = href, styles = linkStyle)
+        // Links are underlined; inside a struck-through run they stay struck through as well.
+        underlineDepth++
+        val annotation = LinkAnnotation.Url(
+            url = href,
+            styles = TextLinkStyles(style = linkStyle.style?.merge(SpanStyle(textDecoration = activeDecoration()))),
+        )
         builder.pushLink(annotation)
         openSpans.addLast(OpenSpan.Link(href = href, annotation = annotation, start = builder.length))
         block()
+        underlineDepth--
         val frame = openSpans.removeLast() as OpenSpan.Link
         // Legacy "URL" annotation for the final segment's portion of the link so
         // unit tests can query the href without a composable context.
@@ -522,6 +566,39 @@ fun htmlToContentSegments(
                     withStyleScope(SpanStyle(fontStyle = FontStyle.Italic)) {
                         node.childNodes().forEach { appendNode(it) }
                     }
+                }
+                // Underline / strike-through (AR-08). `<strike>AI</strike>` must not read as plain text.
+                "u", "ins" -> withDecorationScope(strike = false, SpanStyle()) {
+                    node.childNodes().forEach { appendNode(it) }
+                }
+                "del", "strike", "s" -> withDecorationScope(strike = true, SpanStyle()) {
+                    node.childNodes().forEach { appendNode(it) }
+                }
+                // Raised / lowered, smaller (relative to the text, so the font-size preference applies).
+                "sup", "sub" -> {
+                    // A footnote marker (`<sup><a href="#fn1">1</a></sup>`) gets a thin gap before it.
+                    if (tag == "sup" && node.selectFirst("a[href]") != null) {
+                        val prev = lastChar
+                        if (prev != null && !prev.isWhitespace() && pendingNl == 0) appendText(FOOTNOTE_GAP)
+                    }
+                    val shift = if (tag == "sup") BaselineShift.Superscript else BaselineShift.Subscript
+                    withStyleScope(SpanStyle(baselineShift = shift, fontSize = SCRIPT_FONT_SIZE)) {
+                        node.childNodes().forEach { appendNode(it) }
+                    }
+                }
+                "small" -> withStyleScope(SpanStyle(fontSize = SMALL_FONT_SIZE)) {
+                    node.childNodes().forEach { appendNode(it) }
+                }
+                "mark" -> withStyleScope(SpanStyle(background = MARK_BACKGROUND)) {
+                    node.childNodes().forEach { appendNode(it) }
+                }
+                "cite", "dfn", "var" -> withStyleScope(SpanStyle(fontStyle = FontStyle.Italic)) {
+                    node.childNodes().forEach { appendNode(it) }
+                }
+                "q" -> {
+                    appendText("\u201C")
+                    node.childNodes().forEach { appendNode(it) }
+                    appendText("\u201D")
                 }
                 "a" -> {
                     val href = node.attr("href").takeIf {

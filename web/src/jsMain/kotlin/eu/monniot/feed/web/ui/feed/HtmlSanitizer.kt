@@ -4,6 +4,7 @@ package eu.monniot.feed.web.ui.feed
  * Minimal HTML allowlist sanitizer for article body content.
  *
  * Allowed tags: <p>, <a href>, <strong>, <em>, <blockquote>,
+ *               inline formatting (<b>, <i>, <u>, <del>, <sup>, <sub>, … see [INLINE_FORMAT_TAGS]),
  *               <ul>, <ol>, <li>, <img src alt>, <h1>–<h6>,
  *               <br>, <pre>, <code>, <samp>, <kbd>,
  *               block containers (<div>, <section>, <figure>, … see [BLOCK_CONTAINER_TAGS]),
@@ -142,12 +143,21 @@ private val BLOCK_CONTAINER_TAGS = setOf(
  */
 private val TABLE_TAGS = setOf("table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption")
 
+/**
+ * Inline formatting tags kept as attribute-less elements (AR-08), so `<strike>AI</strike>` stays
+ * struck through and footnote markers stay raised. `<abbr>` may keep a `title` (see
+ * [buildAllowedAttributes]).
+ */
+private val INLINE_FORMAT_TAGS = setOf(
+    "b", "i", "u", "ins", "del", "strike", "s", "sup", "sub", "small", "mark", "abbr", "cite", "q",
+)
+
 /** Set of allowed tag names (lowercase) */
 private val ALLOWED_TAGS = setOf(
     "p", "a", "strong", "em", "blockquote", "ul", "ol", "li", "img",
     "h1", "h2", "h3", "h4", "h5", "h6",
     "br", "hr", "pre", "code", "samp", "kbd",
-) + BLOCK_CONTAINER_TAGS + TABLE_TAGS
+) + INLINE_FORMAT_TAGS + BLOCK_CONTAINER_TAGS + TABLE_TAGS
 
 /**
  * Rewrites every tag in one pass: allowed tags are re-emitted with only their
@@ -229,6 +239,12 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String): String {
                 ?.let { parts += "colspan=\"$it\"" }
             extractAttr(rawAttrs, "rowspan")?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
                 ?.let { parts += "rowspan=\"$it\"" }
+        }
+        "abbr" -> {
+            // The expansion shown on hover. Control characters are dropped; escaping happens below.
+            extractAttr(rawAttrs, "title")?.filter { it.code > 0x1F && it.code != 0x7F }?.trim()
+                ?.takeIf { it.isNotEmpty() }?.take(200)
+                ?.let { parts += "title=\"${escapeAttr(it)}\"" }
         }
         "li" -> {
             extractAttr(rawAttrs, "value")?.trim()?.toIntOrNull()?.let { parts += "value=\"$it\"" }

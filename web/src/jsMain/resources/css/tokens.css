@@ -228,6 +228,22 @@
   box-shadow: 0 1px 0 var(--feed-border);
 }
 
+/* ── Inline formatting (reader body, AR-08) ── */
+
+/* sup/sub with no line-height of their own do not push the lines apart. */
+[data-reader-body] :is(sup, sub) {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+/* A footnote marker (<sup><a href="#fn1">1</a></sup>) is kept apart from the word before it. */
+[data-reader-body] sup:has(> a) {
+  margin-left: 0.15em;
+}
+
+[data-reader-body] small { font-size: 0.85em; }
+[data-reader-body] abbr[title] { text-decoration: underline dotted; }
+
 /* ── Block structure (reader body) ── */
 
 /* Section-like containers are separated by a paragraph gap, like on Android (AR-01).
