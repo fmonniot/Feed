@@ -303,6 +303,15 @@
   color: var(--feed-ink3);
   margin-top: 0.4em;
 }
+/* Caption from an image's title attribute, e.g. xkcd's punchline (AR-15). */
+[data-reader-body] [data-image-caption] {
+  display: block;
+  font-family: var(--feed-font-sans);
+  font-size: 0.8em;
+  line-height: 1.5;
+  color: var(--feed-ink3);
+  margin: 0.4em 0 1em;
+}
 [data-reader-body] hr {
   border: 0;
   border-top: 1px solid var(--feed-border);

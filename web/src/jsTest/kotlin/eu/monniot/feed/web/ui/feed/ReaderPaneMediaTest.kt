@@ -175,4 +175,50 @@ class ReaderPaneMediaTest {
         assertTrue(result.contains("""<a id="${ANCHOR_ID_PREFIX}px"></a>"""), result)
         assertFalse(result.contains("<img"), result)
     }
+
+    // -------------------------------------------------------------------------
+    // AR-15 — <img title> as a caption
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar15_xkcdTitleBecomesACaptionUnderTheImage() {
+        // xkcd shape. Was: the `title` was dropped.
+        val el = dom("""<img src="https://imgs.xkcd.com/comics/x.png" title="I&#39;m not saying &quot;it&quot; &amp; so on" alt="The Alt">""")
+        val caption = el.querySelector("[data-image-caption]")
+        assertNotNull(caption)
+        assertEquals("""I'm not saying "it" & so on""", caption.textContent)
+        // Right after the image, in document order.
+        assertEquals(el.querySelector("img"), caption.previousElementSibling)
+        assertEquals("The Alt", el.querySelector("img")?.getAttribute("alt"))
+        assertNull(el.querySelector("img")?.getAttribute("title"))
+    }
+
+    @Test
+    fun ar15_noCaptionWhenTheTitleIsMissingBlankOrTheAlt() {
+        assertNull(dom("""<img src="https://e.com/a.png" alt="x">""").querySelector("[data-image-caption]"))
+        assertNull(dom("""<img src="https://e.com/a.png" title="  " alt="x">""").querySelector("[data-image-caption]"))
+        assertNull(dom("""<img src="https://e.com/a.png" title="Same" alt="same">""").querySelector("[data-image-caption]"))
+    }
+
+    @Test
+    fun ar15_theCaptionIsEscapedAndCannotInjectMarkup() {
+        val result = sanitizeHtml("""<img src="https://e.com/a.png" title="&lt;script&gt;alert(1)&lt;/script&gt; <b>x</b>">""")
+        assertFalse(result.contains("<script"), result)
+        assertFalse(result.contains("<b>"), result)
+        val el = dom("""<img src="https://e.com/a.png" title="&lt;script&gt;alert(1)&lt;/script&gt;">""")
+        assertEquals("<script>alert(1)</script>", el.querySelector("[data-image-caption]")?.textContent)
+        assertNull(el.querySelector("script"))
+    }
+
+    @Test
+    fun ar15_longTitlesAreCapped() {
+        val title = "x".repeat(5000)
+        val caption = dom("""<img src="https://e.com/a.png" title="$title">""").querySelector("[data-image-caption]")?.textContent ?: ""
+        assertTrue(caption.length in 900..1001, "${caption.length}")
+    }
+
+    @Test
+    fun ar15_aDroppedTrackingPixelHasNoCaption() {
+        assertEquals("", sanitizeHtml("""<img src="https://e.com/a.gif" width="1" height="1" title="spy">""", articleUrl))
+    }
 }

@@ -97,4 +97,50 @@ class ArticleImagesTest {
         assertEquals("&lt;", decodeHtmlEntities("&amp;lt;"))
         assertEquals("javascript:x", decodeHtmlEntities("&#106;avascript:x"))
     }
+
+    // ---- AR-15: image captions ----
+
+    @Test
+    fun ar15_theTitleIsTheCaption() {
+        // xkcd 376 shape.
+        assertEquals(
+            "I'm not saying it's a rule, but the punchline is here.",
+            imageCaption("I&#39;m not saying it&#39;s a rule, but the punchline is here.", "Some alt"),
+        )
+    }
+
+    @Test
+    fun ar15_emptyBlankAndAltDuplicatesAreSkipped() {
+        assertNull(imageCaption(null, "alt"))
+        assertNull(imageCaption("", "alt"))
+        assertNull(imageCaption("   \n\t ", "alt"))
+        assertNull(imageCaption("A photo", "A photo"))
+        assertNull(imageCaption("  a   PHOTO ", "A photo"))
+        assertEquals("A photo of a cat", imageCaption("A photo of a cat", "A photo"))
+        assertEquals("only a title", imageCaption("only a title", null))
+    }
+
+    @Test
+    fun ar15_controlCharactersAndWhitespaceRunsAreNormalised() {
+        assertEquals("one two three", imageCaption("one\ntwo\u0000 \u0007three", null))
+    }
+
+    @Test
+    fun ar15_longTitlesAreCapped() {
+        val long = "word ".repeat(400)
+        val caption = imageCaption(long, null)!!
+        assertTrue(caption.length <= IMAGE_CAPTION_MAX_LENGTH + 1, "${caption.length}")
+        assertTrue(caption.endsWith("…"))
+        // A title of exactly the limit is untouched.
+        val exact = "a".repeat(IMAGE_CAPTION_MAX_LENGTH)
+        assertEquals(exact, imageCaption(exact, null))
+    }
+
+    @Test
+    fun ar15_theCapDoesNotSplitASurrogatePair() {
+        val title = "a".repeat(IMAGE_CAPTION_MAX_LENGTH - 1) + "\uD83D\uDE00\uD83D\uDE00"
+        val caption = imageCaption(title, null)!!
+        assertTrue(caption.endsWith("…"))
+        assertFalse(caption.dropLast(1).last().isHighSurrogate())
+    }
 }

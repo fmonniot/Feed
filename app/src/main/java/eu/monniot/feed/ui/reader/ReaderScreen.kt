@@ -84,6 +84,7 @@ import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.shared.util.DeclaredSize
 import eu.monniot.feed.shared.util.ICON_MAX_PX
 import eu.monniot.feed.shared.util.declaredIconSize
+import eu.monniot.feed.shared.util.imageCaption
 import eu.monniot.feed.shared.util.inlineImageSize
 import eu.monniot.feed.shared.util.isTrackingImage
 import eu.monniot.feed.ui.theme.ButtonSize
@@ -128,12 +129,14 @@ sealed class ContentSegment {
     /**
      * An image. [width] / [height] are the declared size (dp) of an icon-sized image
      * (<= [ICON_MAX_PX] px, AR-13), which is shown at that size instead of the column width.
+     * [caption] is the image's `title` attribute (xkcd's punchline), shown under it (AR-15).
      */
     data class Image(
         val src: String,
         val alt: String,
         val width: Int? = null,
         val height: Int? = null,
+        val caption: String? = null,
     ) : ContentSegment()
 
     /**
@@ -578,10 +581,10 @@ private fun convertHtml(
         }
     }
 
-    fun emitImage(src: String, alt: String, width: Int? = null, height: Int? = null) {
+    fun emitImage(src: String, alt: String, width: Int? = null, height: Int? = null, caption: String? = null) {
         if (src.isNotBlank()) {
             flushText()
-            segments.add(ContentSegment.Image(src = src, alt = alt, width = width, height = height))
+            segments.add(ContentSegment.Image(src = src, alt = alt, width = width, height = height, caption = caption))
         }
     }
 
@@ -663,7 +666,8 @@ private fun convertHtml(
                     // Tracking pixels (1x1, or a known stat endpoint) are not images (AR-13).
                     if (!isTrackingImage(src, node.attr("width"), node.attr("height"))) {
                         val icon = declaredIconSize(node.attr("width"), node.attr("height"))
-                        emitImage(src = src, alt = node.attr("alt"), width = icon?.width, height = icon?.height)
+                        val caption = imageCaption(node.attr("title"), node.attr("alt"))
+                        emitImage(src = src, alt = node.attr("alt"), width = icon?.width, height = icon?.height, caption = caption)
                     }
                 }
                 "p" -> {
@@ -955,6 +959,9 @@ const val READER_TEXT_COLUMN_TAG = "reader_text_column"
 /** Test tag on a rendered article image (AR-13). */
 const val READER_IMAGE_TAG = "reader_image"
 
+/** Test tag on the caption under an article image (AR-15). */
+const val READER_IMAGE_CAPTION_TAG = "reader_image_caption"
+
 /** Test tag on a rendered `<hr>` divider. */
 const val READER_DIVIDER_TAG = "reader_divider"
 
@@ -1235,7 +1242,7 @@ fun ReaderScreen(
                                     color = colors.border,
                                 )
                             }
-                            is ContentSegment.Image -> ReaderImage(segment)
+                            is ContentSegment.Image -> ReaderImage(segment, fontSize)
                         }
                     }
                 }
@@ -1303,10 +1310,10 @@ fun ReaderScreen(
 /**
  * An article image. A normal image fills the column; an icon (declared <= [ICON_MAX_PX] px, or
  * measuring that once loaded) keeps its own size at the start of the line instead of being blown
- * up to the column width (AR-13).
+ * up to the column width (AR-13). The image's `title`, when there is one, is a caption under it (AR-15).
  */
 @Composable
-internal fun ReaderImage(segment: ContentSegment.Image) {
+internal fun ReaderImage(segment: ContentSegment.Image, fontSize: Int = 18) {
     var natural by remember(segment.src) { mutableStateOf<IntSize?>(null) }
     val icon = inlineImageSize(DeclaredSize(segment.width, segment.height), natural?.width, natural?.height)
     val sizeModifier = when {
@@ -1315,19 +1322,38 @@ internal fun ReaderImage(segment: ContentSegment.Image) {
         icon.width != null -> Modifier.padding(vertical = 4.dp).width(icon.width!!.dp)
         else -> Modifier.padding(vertical = 4.dp).height(icon.height!!.dp)
     }
-    AsyncImage(
-        model = segment.src,
-        contentDescription = segment.alt.ifBlank { null },
-        modifier = sizeModifier.testTag(READER_IMAGE_TAG),
-        contentScale = when {
-            icon == null -> ContentScale.FillWidth
-            icon.width != null && icon.height != null -> ContentScale.Fit
-            icon.width != null -> ContentScale.FillWidth
-            else -> ContentScale.FillHeight
-        },
-        alignment = Alignment.CenterStart,
-        onSuccess = { state -> natural = IntSize(state.result.image.width, state.result.image.height) },
-    )
+    Column {
+        AsyncImage(
+            model = segment.src,
+            contentDescription = segment.alt.ifBlank { null },
+            modifier = sizeModifier.testTag(READER_IMAGE_TAG),
+            contentScale = when {
+                icon == null -> ContentScale.FillWidth
+                icon.width != null && icon.height != null -> ContentScale.Fit
+                icon.width != null -> ContentScale.FillWidth
+                else -> ContentScale.FillHeight
+            },
+            alignment = Alignment.CenterStart,
+            onSuccess = { state -> natural = IntSize(state.result.image.width, state.result.image.height) },
+        )
+        segment.caption?.let { caption ->
+            val colors = LocalFeedColors.current
+            Text(
+                text = caption,
+                style = TextStyle(
+                    fontFamily = IbmPlexSans,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = (fontSize * 0.8f).sp,
+                    lineHeight = (fontSize * 0.8f * 1.5f).sp,
+                    color = colors.ink3,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .testTag(READER_IMAGE_CAPTION_TAG),
+            )
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

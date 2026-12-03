@@ -10,6 +10,9 @@ const val TRACKING_PIXEL_MAX_PX = 2
 /** An image declared (or, once loaded, measuring) at most this many CSS pixels per side is an icon: shown at its own size (AR-13). */
 const val ICON_MAX_PX = 64
 
+/** The longest `<img title>` shown as a caption, in characters (AR-15). */
+const val IMAGE_CAPTION_MAX_LENGTH = 1000
+
 /** A size in CSS pixels (dp on Android) where either side may be unknown. */
 data class DeclaredSize(val width: Int?, val height: Int?)
 
@@ -117,4 +120,28 @@ private fun codePointToString(cp: Int): String? = when {
         val v = cp - 0x10000
         charArrayOf((0xD800 + (v shr 10)).toChar(), (0xDC00 + (v and 0x3FF)).toChar()).concatToString()
     }
+}
+
+/**
+ * The caption to show under an image from its `title` attribute (AR-15): xkcd puts the punchline
+ * there. Character references are decoded, control characters become spaces (and runs of
+ * whitespace collapse), the text is cut at [IMAGE_CAPTION_MAX_LENGTH] characters with an ellipsis,
+ * and null is returned when there is nothing to show or the title only repeats the [alt] text.
+ * The result is plain text: whoever renders it as HTML must escape it.
+ */
+fun imageCaption(title: String?, alt: String?): String? {
+    if (title == null) return null
+    val text = decodeHtmlEntities(title)
+        .map { if (it.code < 0x20 || it.code == 0x7F) ' ' else it }
+        .joinToString("")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    if (text.isEmpty()) return null
+    val altText = alt?.let { decodeHtmlEntities(it).replace(Regex("\\s+"), " ").trim() }
+    if (altText != null && altText.equals(text, ignoreCase = true)) return null
+    if (text.length <= IMAGE_CAPTION_MAX_LENGTH) return text
+    // Do not cut a surrogate pair in half.
+    var end = IMAGE_CAPTION_MAX_LENGTH
+    if (text[end - 1].isHighSurrogate()) end--
+    return text.substring(0, end).trimEnd() + "…"
 }

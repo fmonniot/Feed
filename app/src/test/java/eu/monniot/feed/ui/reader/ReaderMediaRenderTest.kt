@@ -3,7 +3,9 @@ package eu.monniot.feed.ui.reader
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -42,5 +44,26 @@ class ReaderMediaRenderTest {
         val photoWidth = images[1].fetchSemanticsNode().size.width
         val iconWidth = images[0].fetchSemanticsNode().size.width
         org.junit.Assert.assertTrue("a normal image fills the column ($photoWidth px), an icon does not ($iconWidth px)", photoWidth > iconWidth * 4)
+    }
+
+    @Test
+    fun ar15_theCaptionIsShownUnderTheImage() {
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderImage(ContentSegment.Image(src = "file:///does-not-exist.png", alt = "Alt", caption = "The punchline"))
+            }
+        }
+        composeTestRule.onNodeWithTag(READER_IMAGE_CAPTION_TAG).assertTextEquals("The punchline")
+        val image = composeTestRule.onNodeWithTag(READER_IMAGE_TAG).fetchSemanticsNode().boundsInRoot
+        val caption = composeTestRule.onNodeWithTag(READER_IMAGE_CAPTION_TAG).fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("caption ($caption) is below the image ($image)", caption.top >= image.bottom)
+    }
+
+    @Test
+    fun ar15_noCaptionNodeWithoutATitle() {
+        composeTestRule.setContent {
+            FeedTheme { ReaderImage(ContentSegment.Image(src = "file:///does-not-exist.png", alt = "Alt")) }
+        }
+        composeTestRule.onNodeWithTag(READER_IMAGE_CAPTION_TAG).assertDoesNotExist()
     }
 }

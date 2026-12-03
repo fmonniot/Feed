@@ -3,6 +3,7 @@ package eu.monniot.feed.web.ui.feed
 import eu.monniot.feed.shared.util.ICON_MAX_PX
 import eu.monniot.feed.shared.util.decodeHtmlEntities
 import eu.monniot.feed.shared.util.declaredIconSize
+import eu.monniot.feed.shared.util.imageCaption
 import eu.monniot.feed.shared.util.isTrackingImage
 
 /**
@@ -281,6 +282,7 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
  *    the article's URL (AR-12);
  *  - tracking pixels (declared 1x1, or a known stat endpoint) are dropped, so the page is never
  *    requested (AR-13);
+ *  - the `title` becomes a caption under the image (AR-15);
  *  - `alt` is kept; an icon-sized image (declared at most [ICON_MAX_PX] px) keeps its declared size
  *    instead of being laid out at its natural size, everything else is only capped to the column
  *    width (AR-13).
@@ -302,7 +304,11 @@ private fun sanitizeImg(rawAttrs: String, ctx: SanitizeContext): String {
         icon.width != null -> "max-width:100%;width:${icon.width}px;height:auto"
         else -> "max-width:100%;width:auto;height:${icon.height}px"
     }
-    return "<img src=\"${escapeAttr(src)}\" alt=\"${escapeAttr(alt)}\" style=\"$style\"${idAttr("img", rawAttrs, ctx)}>"
+    val img = "<img src=\"${escapeAttr(src)}\" alt=\"${escapeAttr(alt)}\" style=\"$style\"${idAttr("img", rawAttrs, ctx)}>"
+    // The `title` (xkcd's punchline) is shown under the image as a caption (AR-15). It is plain text
+    // from `imageCaption`, so it is escaped as text content here.
+    val caption = imageCaption(attr("title"), attr("alt"))
+    return if (caption == null) img else "$img<span data-image-caption>${escapeText(caption)}</span>"
 }
 
 /**
@@ -671,6 +677,9 @@ private fun extractAttr(attrs: String, name: String): String? {
         ?: match.groupValues[2].ifBlank { null }
         ?: match.groupValues[3].ifBlank { null }
 }
+
+private fun escapeText(value: String): String =
+    value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 private fun escapeAttr(value: String): String =
     value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")

@@ -108,4 +108,31 @@ class ReaderMediaTest {
         // Larger than an icon: fills the column as before.
         assertNull(images("""<img src="https://example.com/b.png" width="128" height="128">""").single().width)
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-15 — <img title> as a caption
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar15_xkcdTitleBecomesTheCaption() {
+        // xkcd shape: the punchline is in `title`. Was: dropped.
+        val html = """<img src="https://imgs.xkcd.com/comics/x.png" title="I&#39;m not saying &quot;it&quot; &amp; so on" alt="The Alt">"""
+        val image = images(html).single()
+        assertEquals("""I'm not saying "it" & so on""", image.caption)
+        assertEquals("The Alt", image.alt)
+    }
+
+    @Test
+    fun ar15_noCaptionWhenTheTitleIsMissingBlankOrTheAlt() {
+        assertNull(images("""<img src="https://e.com/a.png" alt="x">""").single().caption)
+        assertNull(images("""<img src="https://e.com/a.png" title="  " alt="x">""").single().caption)
+        assertNull(images("""<img src="https://e.com/a.png" title="Same" alt="same">""").single().caption)
+    }
+
+    @Test
+    fun ar15_longTitlesAreCapped() {
+        val title = "x".repeat(5000)
+        val caption = images("""<img src="https://e.com/a.png" title="$title">""").single().caption!!
+        assertTrue(caption.length <= 1001)
+    }
 }
