@@ -162,6 +162,9 @@ private sealed class OpenSpan {
  */
 private val H1_FONT_SIZE = 1.35.em
 
+/** Left indent of a `<blockquote>`, per nesting level, in em (AR-07). */
+private const val QUOTE_INDENT_EM = 1.25f
+
 // List layout, in em so it follows the user's font-size preference (AR-03).
 private const val LIST_BASE_INDENT_EM = 0.5f
 private const val LIST_LEVEL_INDENT_EM = 1.5f
@@ -296,6 +299,7 @@ fun htmlToContentSegments(
     // logic below counts a boundary as one of the newlines it owes (see beforeContent).
     val listStack = ArrayDeque<ListCtx>()
     val itemStack = ArrayDeque<ItemCtx>()
+    var quoteDepth = 0
     var paraSerial = 0
     var frame: ParaFrame? = null
     var lastStyled = false
@@ -315,8 +319,10 @@ fun htmlToContentSegments(
 
     /** Indent (first line, other lines) in em for content written right now, or null for none. */
     fun currentIndentEm(): Pair<Float, Float>? {
-        val item = itemStack.lastOrNull() ?: return null
-        val base = (item.list.depth - 1) * LIST_LEVEL_INDENT_EM + LIST_BASE_INDENT_EM
+        val quoteEm = quoteDepth * QUOTE_INDENT_EM
+        val item = itemStack.lastOrNull()
+            ?: return if (quoteDepth > 0) quoteEm to quoteEm else null
+        val base = quoteEm + (item.list.depth - 1) * LIST_LEVEL_INDENT_EM + LIST_BASE_INDENT_EM
         val rest = base + item.list.hangEm
         return if (item.markerWritten) rest to rest else base to rest
     }
@@ -557,10 +563,16 @@ fun htmlToContentSegments(
                     }
                 }
                 "blockquote" -> {
+                    // Italic and indented one step per nesting level (AR-07). Indentation is a
+                    // paragraph style, so it covers every line of the quote, wrapped ones included.
                     startBlock(2)
+                    paraSerial++
+                    quoteDepth++
                     withStyleScope(SpanStyle(fontStyle = FontStyle.Italic)) {
                         node.childNodes().forEach { appendNode(it) }
                     }
+                    quoteDepth--
+                    paraSerial++
                     ensureBreak(2)
                 }
                 "table" -> {

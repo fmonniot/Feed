@@ -243,4 +243,30 @@ class ReaderPaneBlockStructureTest {
         val result = sanitizeHtml("<pre><span class=\"k\">fun</span> main() {\n    x()\n}</pre>")
         assertEquals("<pre>fun main() {\n    x()\n}</pre>", result)
     }
+
+    // -------------------------------------------------------------------------
+    // AR-07 — blockquotes
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar07_blockquoteWithParagraphsIsKept() {
+        val input = "<blockquote><p>a</p><p>b</p></blockquote>"
+        assertEquals(input, sanitizeHtml(input))
+    }
+
+    @Test
+    fun ar07_nestedBlockquotesKeepTheirNesting() {
+        val body = dom("<blockquote><p>outer</p><blockquote><p>inner</p></blockquote></blockquote>")
+        val outer = body.querySelector("blockquote")!!
+        assertEquals(1, outer.querySelectorAll("blockquote > blockquote").length)
+        assertEquals("inner", outer.querySelector("blockquote blockquote p")?.textContent)
+    }
+
+    @Test
+    fun ar07_blockquoteAttributesAreStripped() {
+        assertEquals(
+            "<blockquote><p>q</p></blockquote>",
+            sanitizeHtml("""<blockquote class="twitter-tweet" data-lang="en" style="x"><p>q</p></blockquote>"""),
+        )
+    }
 }

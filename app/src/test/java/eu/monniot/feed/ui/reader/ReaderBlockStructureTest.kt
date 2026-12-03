@@ -406,4 +406,54 @@ class ReaderBlockStructureTest {
 }</pre>"""
         assertEquals("fun main() {\n    println(1)\n}", render(html))
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-07 — blockquotes
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar07_quoteWithParagraphsHasNoExtraBlankLines() {
+        // Was: "a⏎⏎b⏎⏎⏎" (three newlines after)
+        assertEquals("a\n\nb", render("<blockquote><p>a</p><p>b</p></blockquote>"))
+    }
+
+    @Test
+    fun ar07_quoteIsSeparatedFromSurroundingParagraphs() {
+        assertEquals(
+            "before\n⏎quoted⏎\nafter",
+            structure("<p>before</p><blockquote><p>quoted</p></blockquote><p>after</p>"),
+        )
+    }
+
+    @Test
+    fun ar07_quoteIsIndentedOnEveryLineAndStaysItalic() {
+        val text = firstText("<blockquote><p>quoted</p></blockquote>")
+        val indent = text.paragraphStyles.single().item.textIndent!!
+        assertEquals(true, indent.firstLine.value > 0f)
+        assertEquals("first and wrapped lines share the same indent", indent.firstLine, indent.restLine)
+        assertEquals(true, text.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+    }
+
+    @Test
+    fun ar07_nestedQuotesAreIndentedDeeperThanTheirParent() {
+        val html = "<blockquote>outer<blockquote>inner</blockquote></blockquote>"
+        assertEquals("outer⏎inner", structure(html))
+        val (outer, inner) = paragraphIndents(html)
+        assertEquals(true, inner.first > outer.first)
+    }
+
+    @Test
+    fun ar07_listInsideAQuoteIsIndentedPastTheQuote() {
+        val quoted = paragraphIndents("<blockquote><ul><li>a</li></ul></blockquote>").single()
+        val plain = paragraphIndents("<ul><li>a</li></ul>").single()
+        assertEquals(true, quoted.first > plain.first)
+    }
+
+    @Test
+    fun ar07_textAfterAQuoteIsNotIndented() {
+        val segs = segments("<blockquote>q</blockquote>after")
+        val text = (segs.single() as ContentSegment.Text).annotatedString
+        val afterAt = text.text.indexOf("after")
+        assertEquals(true, text.paragraphStyles.all { it.end <= afterAt })
+    }
 }

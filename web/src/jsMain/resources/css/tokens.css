@@ -295,3 +295,15 @@
 [data-reader-body] dt { font-weight: 600; }
 [data-reader-body] dd { margin: 0 0 0.5em 1.5em; }
 [data-reader-body] summary { font-weight: 600; cursor: pointer; }
+
+/* Blockquotes (AR-07): a quote bar and indent, matching Android's indented italic quote.
+   Nested quotes keep stacking their own bar. */
+[data-reader-body] blockquote {
+  margin: 1em 0;
+  padding: 0 0 0 1em;
+  border-left: 3px solid var(--feed-border);
+  color: var(--feed-ink2);
+  font-style: italic;
+}
+[data-reader-body] blockquote > :first-child { margin-top: 0; }
+[data-reader-body] blockquote > :last-child { margin-bottom: 0; }

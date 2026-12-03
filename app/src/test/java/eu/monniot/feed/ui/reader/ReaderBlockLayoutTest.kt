@@ -59,4 +59,16 @@ class ReaderBlockLayoutTest {
     fun ar03_paragraphsKeepOneBlankLineBetweenThem() {
         assertEquals(3, visualLines("<p>a</p><p>b</p>"))
     }
+
+    @Test
+    fun ar07_quoteIsSeparatedFromParagraphsByExactlyOneBlankLine() {
+        // before / blank / quoted / blank / after
+        assertEquals(5, visualLines("<p>before</p><blockquote><p>quoted</p></blockquote><p>after</p>"))
+    }
+
+    @Test
+    fun ar07_quoteParagraphsKeepTheirGapAndNothingMore() {
+        // a / blank / b
+        assertEquals(3, visualLines("<blockquote><p>a</p><p>b</p></blockquote>"))
+    }
 }
