@@ -236,25 +236,29 @@ private fun isHiddenElement(el: Element): Boolean {
 
 private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
-/**
- * True for the schemes a link must never carry (`javascript:`, `data:`, `vbscript:`), however it is
- * cased or padded with whitespace / control characters (browsers ignore those, and so would we not).
- */
-private fun isUnsafeScheme(href: String): Boolean {
-    val normalized = href.filter { it.code > 0x20 && it.code != 0x7F }.lowercase()
-    return normalized.startsWith("javascript:") || normalized.startsWith("data:") || normalized.startsWith("vbscript:")
-}
+/** The only schemes a link may carry, as on the web client; anything else is shown as plain text. */
+private val ALLOWED_LINK_SCHEMES = setOf("http", "https", "mailto", "tel")
+
+/** An `href` the way browsers read it: control characters dropped, surrounding whitespace trimmed. */
+private fun normalizeHref(raw: String): String = raw.filter { it.code > 0x1F && it.code != 0x7F }.trim()
 
 /**
- * The URL a link goes to. `#fragment` links and links that already carry a scheme (`https:`,
- * `mailto:`, `tel:`) are returned as written; anything else (`/path`, `path`, `../x`, `?q`, `//host/x`)
- * is resolved against the article's URL with jsoup's `absUrl`, and left as written when there is no
- * base to resolve against (AR-10).
+ * Where a link goes, or null when it must not be a link (it is then shown as plain text) (AR-09,
+ * AR-10, AR-11). The `href` is normalised once and that value is used for every decision:
+ * - `#fragment`: a link only when its target is in the article ([anchorTargets]);
+ * - `http:`, `https:`, `mailto:`, `tel:`: as written;
+ * - any other scheme (`javascript:`, `data:`, `file:`, `content:`, `intent:`, `ftp:`, and
+ *   `localhost:8080/x`, which a browser would also read as a scheme): not a link;
+ * - no scheme (`/path`, `path`, `../x`, `?q`, `//host/x`): resolved against the article's URL with
+ *   jsoup's `absUrl`, and as written when there is no base to resolve against.
  */
-private fun resolveHref(a: Element, href: String): String {
-    val trimmed = href.trim()
-    if (trimmed.startsWith("#") || URL_SCHEME.containsMatchIn(trimmed)) return href
-    return a.absUrl("href").ifBlank { href }
+private fun linkTarget(a: Element, anchorTargets: Set<String>): String? {
+    val href = normalizeHref(a.attr("href"))
+    if (href.isEmpty()) return null
+    if (href.startsWith("#")) return href.takeIf { href.substring(1).trim() in anchorTargets }
+    val scheme = URL_SCHEME.find(href)?.value?.dropLast(1)?.lowercase()
+        ?: return a.absUrl("href").ifBlank { href }
+    return href.takeIf { scheme in ALLOWED_LINK_SCHEMES }
 }
 
 /** Direct rows of a table (not those of tables nested in its cells). */
@@ -339,7 +343,8 @@ fun htmlToContentSegments(
  * document (`id` or `<a name>`) — the only in-page links that can scroll anywhere (AR-09).
  */
 private fun findAnchorTargets(doc: org.jsoup.nodes.Document): Set<String> {
-    val linked = doc.select("a[href^=#]").map { it.attr("href").substring(1).trim() }.filter { it.isNotEmpty() }.toSet()
+    val linked = doc.select("a[href]").map { normalizeHref(it.attr("href")) }
+        .filter { it.startsWith("#") }.map { it.substring(1).trim() }.filter { it.isNotEmpty() }.toSet()
     if (linked.isEmpty()) return emptySet()
     val existing = HashSet<String>()
     doc.select("[id]").forEach { existing += it.id().trim() }
@@ -709,20 +714,12 @@ private fun convertHtml(
                     appendText("\u201D")
                 }
                 "a" -> {
-                    val href = node.attr("href").takeIf {
-                        it.isNotBlank() && !isUnsafeScheme(it)
-                    }?.takeIf {
-                        // An in-page link (`#fn1`) is only a link when its target is in the article
-                        // (AR-09); otherwise tapping it would go nowhere, so it stays plain text.
-                        !it.startsWith("#") || it.substring(1).trim() in anchorTargets
-                    }
+                    val href = linkTarget(node, anchorTargets)
                     if (href != null) {
-                        // Relative links resolve against the article's URL, like images (AR-10).
-                        val resolved = resolveHref(node, href)
                         // Modern link annotation — Text handles the click internally.
                         // The scope tracks the link so it survives a mid-scope image
                         // flush (a linked image `<a><img></a>` is a common RSS pattern).
-                        withLinkScope(resolved) {
+                        withLinkScope(href) {
                             node.childNodes().forEach { appendNode(it) }
                         }
                     } else {
@@ -778,6 +775,14 @@ private fun convertHtml(
                     val grid = if (isDataTable(node)) tableToGrid(node, accentColor, baseUri, anchorTargets) else null
                     if (grid != null) {
                         node.selectFirst("> caption")?.let { appendNode(it) }
+                        // Targets inside the grid's cells are not walked as text: they point at the
+                        // end of the text above the table (the nearest place a scroll can land).
+                        if (anchorTargets.isNotEmpty()) {
+                            node.select("[id], a[name]").forEach { el ->
+                                listOf(el.id().trim(), el.attr("name").trim()).filter { it in anchorTargets }
+                                    .forEach { if (it !in pendingAnchors) pendingAnchors += it }
+                            }
+                        }
                         flushText()
                         segments.add(grid)
                     } else {

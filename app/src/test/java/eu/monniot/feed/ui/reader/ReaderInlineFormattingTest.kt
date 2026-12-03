@@ -268,8 +268,10 @@ class ReaderInlineFormattingTest {
 
     @Test
     fun ar10_badSourceUrlsDoNotCrash() {
-        // Rust Blog 1437 shape: a typo'd scheme is a (broken) relative link, not an exception.
-        assertEquals(1, hrefs("""<p><a href="ttps://github.com/x">a</a></p>""").size)
+        // Rust Blog 1437 shape: a typo'd scheme ("ttps:") is an unknown scheme, so plain text, not an exception.
+        val s = single("""<p><a href="ttps://github.com/x">a</a></p>""")
+        assertEquals("a", s.text)
+        assertTrue(links(s).isEmpty())
     }
 
     // ---------------------------------------------------------------------------
@@ -351,5 +353,65 @@ class ReaderInlineFormattingTest {
         val table = segments("""<table><tr><td>a<span style="display:none">SECRET</span></td><td>b</td></tr></table>""")
             .filterIsInstance<ContentSegment.Table>().single()
         assertEquals("a", table.rows.single().first().text.text)
+    }
+
+    // ---------------------------------------------------------------------------
+    // Review of category B — link policy, anchors in cells and images
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun review_onlyWebMailAndTelSchemesAreLinks() {
+        // Same policy as the web client: anything else is plain text.
+        for (bad in listOf(
+            "file:///etc/passwd", "content://x/y", "intent://x#Intent;end", "android-app://com.x", "ftp://example.com/x",
+            "sms:+1555", "javascript:alert(1)", "data:text/html,x", "market://details?id=x",
+        )) {
+            val s = single("""<p><a href="$bad">label</a></p>""")
+            assertEquals("label", s.text)
+            assertTrue("$bad must not be a link: ${links(s)}", links(s).isEmpty() && s.getLinkAnnotations(0, s.length).isEmpty())
+        }
+    }
+
+    @Test
+    fun review_allowedSchemesKeepWorkingInAnyCase() {
+        assertEquals(
+            listOf("HTTPS://example.com/x", "Mailto:a@b.org", "tel:+1555"),
+            hrefs("""<p><a href="HTTPS://example.com/x">a</a> <a href=" Mailto:a@b.org ">b</a> <a href="tel:+1555">c</a></p>"""),
+        )
+    }
+
+    @Test
+    fun review_aPaddedFragmentIsStillAnAnchor() {
+        // " #fn1": the anchor check used the trimmed value, the others the raw one.
+        val seg = texts("""<p><a href=" #fn1 ">1</a></p><p id="fn1">note</p>""").single()
+        assertEquals(listOf("#fn1"), links(seg.annotatedString))
+        assertEquals(seg.annotatedString.text.indexOf("note"), seg.anchors["fn1"])
+    }
+
+    @Test
+    fun review_aHostWithAPortIsNotAnAbsoluteLink() {
+        // A browser reads "localhost:8080" as a scheme, so it is no link (as on the web client)...
+        assertTrue(hrefs("""<p><a href="localhost:8080/x">a</a> <a href="posts:2024/x">b</a></p>""").isEmpty())
+        // ...while a path that merely contains a colon later on is a relative link.
+        assertEquals(listOf("https://blog.example.com/2023/05/post/a/b:c"), hrefs("""<p><a href="a/b:c">a</a></p>"""))
+        assertEquals(listOf("https://blog.example.com/x:1"), hrefs("""<p><a href="/x:1">a</a></p>"""))
+    }
+
+    @Test
+    fun review_anAnchorInsideATableCellPointsAtTheTextAboveTheTable() {
+        val html = """<p>See <a href="#c">cell</a></p><table><tr><td id="c">x</td><td>y</td></tr></table><p>after</p>"""
+        val segs = segments(html)
+        val first = segs.first() as ContentSegment.Text
+        assertEquals("See cell", first.annotatedString.text)
+        assertEquals(first.annotatedString.text.length, first.anchors["c"])
+        assertTrue(segs.any { it is ContentSegment.Table })
+        assertEquals(listOf("#c"), links(first.annotatedString))
+    }
+
+    @Test
+    fun review_anAnchorOnAnImageResolves() {
+        val segs = segments("""<p>See <a href="#fig">figure</a></p><img id="fig" src="https://example.com/i.png"><p>after</p>""")
+        val first = segs.first() as ContentSegment.Text
+        assertEquals(first.annotatedString.text.length, first.anchors["fig"])
     }
 }
