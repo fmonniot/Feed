@@ -456,4 +456,19 @@ class ReaderBlockStructureTest {
         val afterAt = text.text.indexOf("after")
         assertEquals(true, text.paragraphStyles.all { it.end <= afterAt })
     }
+
+    // ---------------------------------------------------------------------------
+    // Review of category A — consecutive block boundaries collapse
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun review_runsOfEmptyParagraphsCollapseToOneGap() {
+        // Was: 5 blank lines (each empty <p> added another "\n\n")
+        assertEquals("a\n\nb", render("<p>a</p><p></p><p></p><p>b</p>"))
+    }
+
+    @Test
+    fun review_runsOfEmptyPreCollapseToOneGap() {
+        assertEquals("a\n\nb", render("<p>a</p><pre></pre><pre></pre><p>b</p>"))
+    }
 }

@@ -68,7 +68,7 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 | AR-25 | todo | |
 | AR-26 | deferred (upstream mojibake; owner decision) | |
 | AR-27 | deferred (low priority; owner decision) | |
-| AR-28 | todo | |
+| AR-28 | todo | Partly covered on Android by the category A review fix: runs of empty `<p></p>` / `<pre></pre>` now collapse to one paragraph gap (`ReaderBlockStructureTest.review_*`). Still open: `<p>&nbsp;</p>`, `<p><br></p>`, `<br>` runs (Android), and the web side. |
 | AR-29 | todo | |
 | AR-30 | todo | |
 | AR-31 | todo | folded into AR-21 |

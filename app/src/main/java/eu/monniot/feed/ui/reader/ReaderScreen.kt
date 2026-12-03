@@ -484,7 +484,7 @@ fun htmlToContentSegments(
                 "p" -> {
                     startBlock(2)
                     node.childNodes().forEach { appendNode(it) }
-                    pendingNl += 2
+                    ensureBreak(2)
                 }
                 "br" -> appendText("\n")
                 "hr" -> {
@@ -555,7 +555,7 @@ fun htmlToContentSegments(
                         }
                         node.childNodes().forEach { appendPreNode(it) }
                     }
-                    pendingNl += 2
+                    ensureBreak(2)
                 }
                 "code", "samp", "kbd" -> {
                     withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
