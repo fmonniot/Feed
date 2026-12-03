@@ -104,4 +104,45 @@ class ArticleBodyTest {
         assertEquals("<p>x</p>", articleBodyHtml("<h1>T</h1><p>x</p>", "T"))
         assertEquals("<p>a<br>b</p>", articleBodyHtml("a\nb", "T"))
     }
+
+    // --- review of category D ---
+
+    @Test
+    fun review_angleBracketsThatAreNotTagsStayPlainText() {
+        assertEquals(
+            "<p>Use List&lt;String&gt; here</p><p>Next paragraph</p>",
+            plainTextBodyToHtml("Use List<String> here\n\nNext paragraph"),
+        )
+        assertEquals("<p>Mail &lt;john@example.com&gt;<br>bye</p>", plainTextBodyToHtml("Mail <john@example.com>\nbye"))
+        assertEquals("<p>a &lt;b</p>", plainTextBodyToHtml("a <b"))
+        assertTrue(isPlainTextBody("a <b"))
+        assertTrue(isPlainTextBody("x <scripts> y"))
+    }
+
+    @Test
+    fun review_realHtmlStillCountsAsMarkup() {
+        for (html in listOf(
+            "<p>a</p>", "a<br>b", "a<br/>b", "a <B>b</B>", "x</p>", "<!-- c -->", "<!DOCTYPE html><p>a",
+            "<img src=x>", "<a href=\"u\">l</a>", "<h2 class=\"t\">T</h2>", "<div\nclass=a>x", "<table><tr><td>1",
+        )) {
+            assertFalse(isPlainTextBody(html), html)
+            assertEquals(html, plainTextBodyToHtml(html))
+        }
+    }
+
+    @Test
+    fun review_aTitleBlockWithAnIdIsAnAnchorTargetAndStays() {
+        val html = "<h1 id=\"top\">Title</h1><p>x</p>"
+        assertEquals(html, dropLeadingTitle(html, "Title"))
+        assertEquals("<p>x</p>", dropLeadingTitle("<h1 class=\"id\" data-id=\"1\">Title</h1><p>x</p>", "Title"))
+    }
+
+    @Test
+    fun review_theRestOfAnHtmlBodyIsNotTurnedIntoPlainText() {
+        // The source wraps its lines: dropping the title block must not turn them into hard <br>s.
+        val body = "<h1>Title</h1>\nSome wrapped\ntext"
+        assertEquals("Some wrapped\ntext", articleBodyHtml(body, "Title"))
+        // A real plain-text body is still converted.
+        assertEquals("<p>Some wrapped<br>text</p>", articleBodyHtml("Some wrapped\ntext", "Title"))
+    }
 }

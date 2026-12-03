@@ -1,7 +1,15 @@
 package eu.monniot.feed.shared.util
 
-/** A `<` that opens a tag, a closing tag, a comment/doctype or a processing instruction. */
-private val MARKUP_START = Regex("<[a-zA-Z/!?]")
+/** Tag names an article body may contain; anything else after a `<` (`<john@example.com>`, `List<String>`) is text. */
+private const val KNOWN_TAGS =
+    "html|head|body|p|br|hr|div|span|a|img|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|" +
+        "pre|code|samp|kbd|xmp|em|strong|b|i|u|s|strike|del|ins|sub|sup|small|mark|abbr|cite|q|dfn|var|blockquote|" +
+        "figure|figcaption|picture|source|iframe|video|audio|object|embed|svg|math|canvas|script|style|noscript|" +
+        "section|article|aside|header|footer|nav|main|address|details|summary|center|font|label|form|input|button|" +
+        "select|option|textarea|link|meta|title|base|wbr"
+
+/** A `<` that starts a comment, a doctype, or a known tag (opening or closing) followed by whitespace, `/` or `>`. */
+private val MARKUP_START = Regex("<(?:!--|!doctype|/?(?:$KNOWN_TAGS)(?=[\\s/>]))", RegexOption.IGNORE_CASE)
 private val PARAGRAPH_BREAK = Regex("\n[ \t]*\n(?:[ \t]*\n)*")
 
 /**
@@ -31,7 +39,7 @@ fun plainTextBodyToHtml(body: String): String {
 
 /** The first block of a body: `<h1>`, `<h2>`, `<h3>` or `<p>`, after optional whitespace and comments. */
 private val LEADING_BLOCK = Regex(
-    "^(?:\\s|<!--[\\s\\S]*?-->)*<(h1|h2|h3|p)(?:\\s[^>]*)?>([\\s\\S]*?)</\\1\\s*>",
+    "^(?:\\s|<!--[\\s\\S]*?-->)*<(h1|h2|h3|p)((?:\\s[^>]*)?)>([\\s\\S]*?)</\\1\\s*>",
     RegexOption.IGNORE_CASE,
 )
 
@@ -56,7 +64,9 @@ private fun titleKey(text: String): String =
 fun dropLeadingTitle(html: String, title: String): String {
     if (title.isBlank() || title == UNTITLED) return html
     val match = LEADING_BLOCK.find(html) ?: return html
-    val inner = match.groupValues[2]
+    // A block with an id is an anchor target (`<h1 id="top">`): links may point at it.
+    if (Regex("(?:^|\\s)id\\s*=", RegexOption.IGNORE_CASE).containsMatchIn(match.groupValues[2])) return html
+    val inner = match.groupValues[3]
     // A block that holds media (a figure in a <p>) is content, not a title.
     if (MEDIA_TAG.containsMatchIn(inner)) return html
     val key = titleKey(inner)
@@ -71,4 +81,6 @@ fun dropLeadingTitle(html: String, title: String): String {
  * paragraphs (AR-21) and a first block that repeats the [title] dropped (AR-24).
  */
 fun articleBodyHtml(description: String, title: String): String =
-    plainTextBodyToHtml(dropLeadingTitle(description, title))
+    // Decided on the body as the feed wrote it: dropping a title block must not turn the rest of an
+    // HTML body into "plain text" and its source line wraps into hard breaks.
+    if (isPlainTextBody(description)) plainTextBodyToHtml(description) else dropLeadingTitle(description, title)
