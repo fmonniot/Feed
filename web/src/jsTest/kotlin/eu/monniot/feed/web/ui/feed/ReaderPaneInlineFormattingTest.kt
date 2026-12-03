@@ -298,4 +298,86 @@ class ReaderPaneInlineFormattingTest {
             sanitizeHtml("""<a href="mailto:a@b.org">x</a>""", "https://blog.example.com/p/"),
         )
     }
+
+    // -------------------------------------------------------------------------
+    // AR-14 — hidden content is dropped
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar14_displayNoneSpanIsDropped() {
+        // The doc's ✅ input; used to render "SECRET".
+        assertEquals("<p>a  b</p>", sanitizeHtml("""<p>a <span style="display:none">SECRET</span> b</p>"""))
+    }
+
+    @Test
+    fun ar14_hiddenHeroImageIsDropped() {
+        // Android Developers' Blog: 54 articles start with a hidden hero image.
+        val result = sanitizeHtml("""<img src="https://example.com/hero.png" style="display: none;" alt="hero"><p>Body</p>""")
+        assertEquals("<p>Body</p>", result)
+    }
+
+    @Test
+    fun ar14_styleVariantsAreTolerated() {
+        val hidden = listOf(
+            "display:none", "display: none;", "DISPLAY : NONE", "display:none !important", "color:red; display:none; margin:0",
+            "visibility:hidden", "Visibility: Hidden !IMPORTANT",
+        )
+        for (style in hidden) {
+            assertEquals("<p>x</p>", sanitizeHtml("""<p>x</p><div style="$style">hidden</div>"""), "style=\"$style\" must hide")
+        }
+    }
+
+    @Test
+    fun ar14_visibleStylesAreKept() {
+        for (style in listOf("display:block", "display:inline-block", "color:red", "visibility:visible", "font-family: display, none")) {
+            assertEquals("<div>shown</div>", sanitizeHtml("""<div style="$style">shown</div>"""), "style=\"$style\" must stay")
+        }
+    }
+
+    @Test
+    fun ar14_hiddenAttributeAndAriaHiddenDropTheSubtree() {
+        assertEquals("<p>a</p>", sanitizeHtml("""<p>a</p><div hidden><p>one</p><div><b>two</b></div></div>"""))
+        assertEquals("<p>a</p>", sanitizeHtml("""<p>a</p><div hidden="hidden">gone</div>"""))
+        assertEquals("<p>a</p>", sanitizeHtml("""<p>a</p><span aria-hidden="true">&#128279;</span>"""))
+        assertEquals("<p>a</p>", sanitizeHtml("""<p>a</p><span ARIA-HIDDEN='TRUE'>x</span>"""))
+    }
+
+    @Test
+    fun ar14_ariaHiddenFalseAndClassNamesAreNotHidden() {
+        assertEquals("<b>x</b>", sanitizeHtml("""<b aria-hidden="false">x</b>"""))
+        // `class="hidden"` is a CSS hook we cannot apply: the content stays.
+        assertEquals("<p>x</p>", sanitizeHtml("""<p class="hidden" data-hidden="1" title="hidden">x</p>"""))
+    }
+
+    @Test
+    fun ar14_nestedSameTagsAreDroppedAsAWhole() {
+        val result = sanitizeHtml("""<div>a<div hidden>x<div>y</div>z</div>b</div>""")
+        assertEquals("<div>ab</div>", result)
+    }
+
+    @Test
+    fun ar14_theWholeSubtreeGoesIncludingLinksAndImages() {
+        val result = sanitizeHtml("""<div style="display:none"><a href="https://x.example/">l</a><img src="https://x.example/i.png"></div><p>k</p>""")
+        assertEquals("<p>k</p>", result)
+    }
+
+    @Test
+    fun ar14_anUnclosedHiddenElementStopsAtItsParent() {
+        // Optional end tags: `<p hidden>` without `</p>` must not swallow the rest of the article.
+        val result = sanitizeHtml("""<div><p hidden>gone<ul><li>x</li></ul></div><p>after</p>""")
+        assertTrue(result.endsWith("<p>after</p>"), result)
+        assertFalse(result.contains("gone"), result)
+    }
+
+    @Test
+    fun ar14_hiddenVoidElementsDropOnlyThemselves() {
+        assertEquals("a<br>b", sanitizeHtml("""a<br>b<hr hidden>"""))
+        assertEquals("<p>a</p><p>b</p>", sanitizeHtml("""<p>a</p><br style="display:none"><p>b</p>"""))
+    }
+
+    @Test
+    fun ar14_hiddenFootnoteTargetsDoNotCountAsTargets() {
+        // A link to a hidden element has nowhere to go: plain text.
+        assertEquals("<a>1</a>", sanitizeHtml("""<a href="#n">1</a><span id="n" style="display:none">x</span>"""))
+    }
 }

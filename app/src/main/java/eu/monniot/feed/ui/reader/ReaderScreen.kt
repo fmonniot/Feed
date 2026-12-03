@@ -217,6 +217,23 @@ private val PARAGRAPH_BLOCK_TAGS = setOf(
     "figure", "figcaption", "details", "dl",
 )
 
+/**
+ * True for an element the author hides: the `hidden` attribute, `aria-hidden="true"`, or an inline
+ * `style` with `display:none` / `visibility:hidden` (whitespace, case and `!important` tolerated)
+ * (AR-14). Class names such as `class="hidden"` are CSS hooks we cannot apply, so they do not count.
+ */
+private fun isHiddenElement(el: Element): Boolean {
+    if (el.hasAttr("hidden")) return true
+    if (el.attr("aria-hidden").trim().equals("true", ignoreCase = true)) return true
+    return el.attr("style").split(';').any { declaration ->
+        val colon = declaration.indexOf(':')
+        if (colon < 0) return@any false
+        val name = declaration.substring(0, colon).trim().lowercase()
+        val value = declaration.substring(colon + 1).lowercase().replace("!important", "").trim()
+        (name == "display" && value == "none") || (name == "visibility" && (value == "hidden" || value == "collapse"))
+    }
+}
+
 private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 /**
@@ -292,8 +309,10 @@ private fun tableToGrid(table: Element, accentColor: Color, baseUri: String, anc
  *
  * Allowlist: `<p>`, `<a href>`, `<strong>`/`<b>`, `<em>`/`<i>`, `<blockquote>`,
  *            `<ul>`/`<ol>`/`<li>`, `<h1>`–`<h6>`, `<br>`, `<img src>`,
- *            `<pre>`, `<code>`, `<samp>`, `<kbd>`.
- * Stripped:  `<script>`, `<iframe>`, `<style>`, inline event handlers, `javascript:` URLs.
+ *            `<pre>`, `<code>`, `<samp>`, `<kbd>`, inline formatting (`<u>`, `<del>`/`<s>`,
+ *            `<sup>`/`<sub>`, `<small>`, `<mark>`, `<q>`, `<cite>`).
+ * Stripped:  `<script>`, `<iframe>`, `<style>`, inline event handlers, `javascript:` URLs,
+ *            hidden elements (`hidden`, `aria-hidden`, `display:none`).
  *
  * Links use [LinkAnnotation.Url] (modern, non-deprecated API) so [Text] handles
  * clicks natively. A legacy "URL" string annotation is also added so that
@@ -340,6 +359,8 @@ private fun convertHtml(
     externalTargets: Set<String>?,
 ): List<ContentSegment> {
     val doc = Jsoup.parse(html, baseUri)
+    // Hidden content (display:none, hidden, aria-hidden) is not shown, subtree included (AR-14).
+    doc.body().select("*").filter { it !== doc.body() && isHiddenElement(it) }.forEach { it.remove() }
     // Strip disallowed elements entirely
     doc.select("script, iframe, style").remove()
     // Remove javascript: hrefs (remaining <a> tags are safe)

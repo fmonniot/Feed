@@ -43,6 +43,9 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     result = stripTagWithContent(result, "style")
     result = stripTagWithContent(result, "iframe")
 
+    // Step 1b: Drop hidden elements (display:none, hidden, aria-hidden) with their subtree (AR-14).
+    result = stripHiddenElements(result)
+
     // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
     result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result), baseUrl = baseUrl))
 
@@ -289,6 +292,85 @@ private fun resolveRelativeHref(raw: String, baseUrl: String?): String {
 /** `new URL(url, base).href`, or null when the browser cannot parse the pair. */
 private fun resolveUrl(url: String, base: String): String? =
     js("(function () { try { return new URL(url, base).href; } catch (e) { return null; } })()") as String?
+
+private val HIDDEN_HINT = Regex("hidden|display|visibility", RegexOption.IGNORE_CASE)
+
+/** Elements without content or closing tag. */
+private val VOID_TAGS = setOf(
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+)
+
+/**
+ * True for an element the author hides: `hidden`, `aria-hidden="true"`, or an inline `style` with
+ * `display:none` / `visibility:hidden` (whitespace, case and `!important` tolerated). Matching the
+ * attribute *name* (not a substring) keeps `class="hidden"` — a CSS hook we cannot apply — visible.
+ */
+private fun isHiddenElement(rawAttrs: String): Boolean {
+    val attrs = parseAttributes(rawAttrs)
+    if (attrs.any { it.first == "hidden" }) return true
+    if (attrs.firstOrNull { it.first == "aria-hidden" }?.second?.trim()?.lowercase() == "true") return true
+    val style = attrs.firstOrNull { it.first == "style" }?.second ?: return false
+    return style.split(';').any { declaration ->
+        val colon = declaration.indexOf(':')
+        if (colon < 0) return@any false
+        val name = declaration.substring(0, colon).trim().lowercase()
+        val value = declaration.substring(colon + 1).lowercase().replace("!important", "").trim()
+        (name == "display" && value == "none") || (name == "visibility" && (value == "hidden" || value == "collapse"))
+    }
+}
+
+/**
+ * Removes every hidden element (see [isHiddenElement]) together with its subtree (AR-14): the
+ * Android Developers' Blog hero `<img style="display:none">`, `<span style="display: none">`
+ * blocks, decorative `aria-hidden` icons. The end of the subtree is the matching closing tag; for
+ * markup that never closes the element, the subtree ends where an enclosing element closes.
+ */
+private fun stripHiddenElements(html: String): String {
+    if (!HIDDEN_HINT.containsMatchIn(html)) return html
+    val matches = TAG_PATTERN.findAll(html).toList()
+    val out = StringBuilder()
+    var copied = 0
+    var mi = 0
+    while (mi < matches.size) {
+        val m = matches[mi]
+        val tag = m.groupValues[2].lowercase()
+        if (m.groupValues[1] == "/" || !isHiddenElement(m.groupValues[3])) {
+            mi++
+            continue
+        }
+        out.append(html, copied, m.range.first)
+        var end = m.range.last + 1
+        if (tag !in VOID_TAGS && !m.value.endsWith("/>")) {
+            var sameTag = 0 // nested openings of the hidden element's own tag
+            var depth = 0 // open elements inside the hidden one
+            var j = mi + 1
+            end = html.length
+            while (j < matches.size) {
+                val c = matches[j]
+                val name = c.groupValues[2].lowercase()
+                j++
+                if (name in VOID_TAGS) continue
+                if (c.groupValues[1] != "/") {
+                    if (name == tag) sameTag++
+                    depth++
+                } else if (name == tag && sameTag == 0) {
+                    end = c.range.last + 1
+                    break
+                } else if (depth == 0) {
+                    end = c.range.first // closes an ancestor: the hidden element was left open
+                    break
+                } else {
+                    if (name == tag) sameTag--
+                    depth--
+                }
+            }
+        }
+        copied = end
+        while (mi < matches.size && matches[mi].range.first < end) mi++
+    }
+    out.append(html, copied, html.length)
+    return out.toString()
+}
 
 /** Per-document state shared by the tag rewriting pass. */
 private class SanitizeContext(

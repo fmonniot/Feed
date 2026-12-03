@@ -286,4 +286,70 @@ class ReaderInlineFormattingTest {
         )
         assertEquals(listOf("mailto:support@example.org?subject=Hi%20there", "tel:+15551234567"), hrefs(html, ""))
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-14 — hidden content is dropped
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar14_displayNoneSpanIsDropped() {
+        // The doc's ✅-verified input: used to render "SECRET".
+        assertEquals("a  b", text("""<p>a <span style="display:none">SECRET</span> b</p>"""))
+    }
+
+    @Test
+    fun ar14_hiddenHeroImageIsNotAnImageSegment() {
+        // Android Developers' Blog: an extra image above the real content.
+        val segs = segments("""<img src="https://example.com/hero.png" style="display: none;" alt="hero"><div>Body</div>""")
+        assertEquals(1, segs.size)
+        assertTrue(segs.none { it is ContentSegment.Image })
+        assertEquals("Body", (segs.single() as ContentSegment.Text).annotatedString.text)
+    }
+
+    @Test
+    fun ar14_styleVariantsAreTolerated() {
+        val hidden = listOf(
+            "display:none", "display: none;", "DISPLAY : NONE", "display:none !important", "color:red; display:none; margin:0",
+            "visibility:hidden", "Visibility: Hidden !IMPORTANT",
+        )
+        for (style in hidden) {
+            assertEquals("style=\"$style\" must hide", "x", text("""<p>x</p><div style="$style">hidden</div>"""))
+        }
+    }
+
+    @Test
+    fun ar14_visibleStylesAreKept() {
+        for (style in listOf("display:block", "display:inline-block", "color:red", "visibility:visible", "font-family: display, none")) {
+            assertEquals("style=\"$style\" must stay", "shown", text("""<div style="$style">shown</div>"""))
+        }
+    }
+
+    @Test
+    fun ar14_hiddenAttributeAndAriaHiddenDropTheSubtree() {
+        assertEquals("a", text("""<p>a</p><div hidden><p>one</p><div><b>two</b><img src="https://x.example/i.png"></div></div>"""))
+        assertEquals("a", text("""<p>a</p><div hidden="hidden">gone</div>"""))
+        assertEquals("a", text("""<p>a</p><span aria-hidden="true">&#128279;</span>"""))
+        assertEquals("a", text("""<p>a</p><span ARIA-HIDDEN='TRUE'>x</span>"""))
+    }
+
+    @Test
+    fun ar14_ariaHiddenFalseAndClassNamesAreNotHidden() {
+        assertEquals("x", text("""<span aria-hidden="false">x</span>"""))
+        assertEquals("x", text("""<p class="hidden" data-hidden="1" title="hidden">x</p>"""))
+    }
+
+    @Test
+    fun ar14_hiddenElementsDoNotLeakAnchorsOrLinkTargets() {
+        // A link to a hidden element has nowhere to go: plain text.
+        val s = single("""<a href="#n">1</a><span id="n" style="display:none">x</span>""")
+        assertEquals("1", s.text)
+        assertTrue(links(s).isEmpty())
+    }
+
+    @Test
+    fun ar14_hiddenContentInATableCellIsDropped() {
+        val table = segments("""<table><tr><td>a<span style="display:none">SECRET</span></td><td>b</td></tr></table>""")
+            .filterIsInstance<ContentSegment.Table>().single()
+        assertEquals("a", table.rows.single().first().text.text)
+    }
 }
