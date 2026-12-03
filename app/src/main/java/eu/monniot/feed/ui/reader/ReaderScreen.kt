@@ -34,6 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,6 +89,7 @@ import eu.monniot.feed.ui.theme.LocalFeedColors
 import eu.monniot.feed.ui.theme.LocalFeedTypography
 import eu.monniot.feed.ui.theme.SourceSerif4
 import eu.monniot.feed.ui.theme.tokens
+import kotlinx.coroutines.launch
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Element
@@ -102,7 +110,14 @@ import org.jsoup.nodes.TextNode
  * `AsyncImage`, preserving both text selection/formatting and inline images.
  */
 sealed class ContentSegment {
-    data class Text(val annotatedString: AnnotatedString) : ContentSegment()
+    /**
+     * Styled text. [anchors] maps an in-page link target (`id` / `<a name>` that some `href="#…"`
+     * points at) to its character offset in [annotatedString], so the reader can scroll to it (AR-09).
+     */
+    data class Text(
+        val annotatedString: AnnotatedString,
+        val anchors: Map<String, Int> = emptyMap(),
+    ) : ContentSegment()
     data class Image(val src: String, val alt: String) : ContentSegment()
 
     /**
@@ -225,10 +240,10 @@ private fun isDataTable(table: Element): Boolean {
 }
 
 /** Builds the [ContentSegment.Table] for [table]: cells flattened to text, rows padded to a grid. */
-private fun tableToGrid(table: Element, accentColor: Color, baseUri: String): ContentSegment.Table? {
+private fun tableToGrid(table: Element, accentColor: Color, baseUri: String, anchorTargets: Set<String>): ContentSegment.Table? {
     val rows = directRows(table).map { row ->
         rowCells(row).map { cell ->
-            val text = htmlToContentSegments(cell.html(), accentColor, baseUri)
+            val text = convertHtml(cell.html(), accentColor, baseUri, anchorTargets)
                 .filterIsInstance<ContentSegment.Text>()
                 .fold(AnnotatedString("")) { acc, seg ->
                     if (acc.isEmpty()) seg.annotatedString else acc + AnnotatedString("\n") + seg.annotatedString
@@ -275,6 +290,31 @@ fun htmlToContentSegments(
     html: String,
     accentColor: androidx.compose.ui.graphics.Color,
     baseUri: String = "",
+): List<ContentSegment> = convertHtml(html, accentColor, baseUri, externalTargets = null)
+
+/**
+ * The `#fragment` values of `<a href="#…">` links in [doc] that point at an element of the
+ * document (`id` or `<a name>`) — the only in-page links that can scroll anywhere (AR-09).
+ */
+private fun findAnchorTargets(doc: org.jsoup.nodes.Document): Set<String> {
+    val linked = doc.select("a[href^=#]").map { it.attr("href").substring(1).trim() }.filter { it.isNotEmpty() }.toSet()
+    if (linked.isEmpty()) return emptySet()
+    val existing = HashSet<String>()
+    doc.select("[id]").forEach { existing += it.id().trim() }
+    doc.select("a[name]").forEach { existing += it.attr("name").trim() }
+    return linked intersect existing
+}
+
+/**
+ * Implementation of [htmlToContentSegments]. [anchorTargets] is null for a whole document (found
+ * from [html] itself) and the enclosing document's targets when converting a table cell, whose own
+ * HTML lacks the elements its links point at.
+ */
+private fun convertHtml(
+    html: String,
+    accentColor: androidx.compose.ui.graphics.Color,
+    baseUri: String,
+    externalTargets: Set<String>?,
 ): List<ContentSegment> {
     val doc = Jsoup.parse(html, baseUri)
     // Strip disallowed elements entirely
@@ -288,6 +328,8 @@ fun htmlToContentSegments(
             .forEach { attr -> el.removeAttr(attr.key) }
     }
 
+    val anchorTargets = externalTargets ?: findAnchorTargets(doc)
+
     val linkStyle = TextLinkStyles(
         style = SpanStyle(
             color = accentColor,
@@ -297,6 +339,11 @@ fun htmlToContentSegments(
 
     val segments = mutableListOf<ContentSegment>()
     var builder = AnnotatedString.Builder()
+
+    // In-page link targets (AR-09): ids met while walking wait in [pendingAnchors] until the next
+    // text is written, then get that text's offset. [anchors] belongs to the current builder.
+    val pendingAnchors = mutableListOf<String>()
+    var anchors = mutableMapOf<String, Int>()
 
     // Spans open on `builder` right now, outermost-first. Kept in sync with the
     // builder's own push/pop stack so a mid-walk flush can re-create them.
@@ -406,6 +453,8 @@ fun htmlToContentSegments(
         if (text.isEmpty()) return
         beforeContent()
         atItemStart = isMarker
+        for (id in pendingAnchors) anchors.putIfAbsent(id, builder.length)
+        pendingAnchors.clear()
         builder.append(text)
         lastChar = text.last()
         val trailing = text.length - text.trimEnd('\n').length
@@ -436,8 +485,15 @@ fun htmlToContentSegments(
         // Drop pure-whitespace segments (e.g. the newline text node between two
         // adjacent <img>s) so they don't render as a stray blank Text composable.
         if (built.isNotBlank() && !markerOnly) {
-            segments.add(ContentSegment.Text(built))
+            // An anchor with no text after it in this segment sits at its end.
+            for (id in pendingAnchors) anchors.putIfAbsent(id, built.length)
+            pendingAnchors.clear()
+            segments.add(ContentSegment.Text(built, anchors))
+        } else {
+            // The text was dropped: its anchors move on to whatever text comes next.
+            pendingAnchors.addAll(0, anchors.keys)
         }
+        anchors = mutableMapOf()
         // Re-open the same spans on a fresh builder so styling/links continue past
         // the flushed image, resetting link starts to the new builder's offsets.
         builder = AnnotatedString.Builder()
@@ -512,6 +568,14 @@ fun htmlToContentSegments(
     }
 
     fun appendNode(node: Node) {
+        if (node is Element && anchorTargets.isNotEmpty()) {
+            val id = node.id().trim()
+            if (id in anchorTargets) pendingAnchors += id
+            if (node.tagName().equals("a", ignoreCase = true)) {
+                val name = node.attr("name").trim()
+                if (name != id && name in anchorTargets) pendingAnchors += name
+            }
+        }
         when {
             node is TextNode -> {
                 // A whitespace-only node at a block boundary (the newline between
@@ -603,6 +667,10 @@ fun htmlToContentSegments(
                 "a" -> {
                     val href = node.attr("href").takeIf {
                         it.isNotBlank() && !it.startsWith("javascript:")
+                    }?.takeIf {
+                        // An in-page link (`#fn1`) is only a link when its target is in the article
+                        // (AR-09); otherwise tapping it would go nowhere, so it stays plain text.
+                        !it.startsWith("#") || it.substring(1).trim() in anchorTargets
                     }
                     if (href != null) {
                         // Modern link annotation — Text handles the click internally.
@@ -661,7 +729,7 @@ fun htmlToContentSegments(
                     ensureBreak(2)
                 }
                 "table" -> {
-                    val grid = if (isDataTable(node)) tableToGrid(node, accentColor, baseUri) else null
+                    val grid = if (isDataTable(node)) tableToGrid(node, accentColor, baseUri, anchorTargets) else null
                     if (grid != null) {
                         node.selectFirst("> caption")?.let { appendNode(it) }
                         flushText()
@@ -901,6 +969,32 @@ fun ReaderScreen(
         )
     }
 
+    // In-page links (footnotes, tables of contents; AR-09): `#id` links are handled here instead of
+    // being handed to the system, by scrolling the reader to the text segment holding the anchor.
+    val coroutineScope = rememberCoroutineScope()
+    val segmentCoordinates = remember(bodySegments) { arrayOfNulls<LayoutCoordinates>(bodySegments.size) }
+    val segmentLayouts = remember(bodySegments) { arrayOfNulls<TextLayoutResult>(bodySegments.size) }
+    var viewportCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val bodyUriHandler = remember(uriHandler, bodySegments, scrollState) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                if (!uri.startsWith("#")) return uriHandler.openUri(uri)
+                val anchor = uri.substring(1).trim()
+                val index = bodySegments.indexOfFirst { it is ContentSegment.Text && anchor in it.anchors }
+                if (index < 0) return
+                val offset = (bodySegments[index] as ContentSegment.Text).anchors.getValue(anchor)
+                val segment = segmentCoordinates[index]
+                val layout = segmentLayouts[index]
+                val viewport = viewportCoordinates
+                if (segment == null || layout == null || viewport == null || !segment.isAttached || !viewport.isAttached) return
+                val line = layout.getLineForOffset(offset.coerceIn(0, layout.layoutInput.text.length))
+                val targetY = segment.positionInWindow().y + layout.getLineTop(line)
+                val delta = targetY - viewport.positionInWindow().y
+                coroutineScope.launch { scrollState.animateScrollTo((scrollState.value + delta).toInt().coerceAtLeast(0)) }
+            }
+        }
+    }
+
     // The Box is the popover's anchor: it is the reader's own bounds (the whole screen when
     // pushed, the reader pane beside the list), so the popover lands on the pane's top-right.
     Box(
@@ -925,6 +1019,7 @@ fun ReaderScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { viewportCoordinates = it }
                     .verticalScroll(scrollState)
                     .padding(
                         start = if (pane) 32.dp else 24.dp,
@@ -1029,11 +1124,13 @@ fun ReaderScreen(
                 // Rendered as an ordered list of segments (BUG-50) rather than a single
                 // AnnotatedString/Text, so inline <img> elements can be rendered with Coil's
                 // AsyncImage in their original document position, alongside text segments.
-                bodySegments.forEach { segment ->
+                CompositionLocalProvider(LocalUriHandler provides bodyUriHandler) {
+                bodySegments.forEachIndexed { index, segment ->
                     when (segment) {
                         is ContentSegment.Text -> {
                             Text(
                                 text = segment.annotatedString,
+                                onTextLayout = { segmentLayouts[index] = it },
                                 style = TextStyle(
                                     fontFamily = SourceSerif4,
                                     fontWeight = FontWeight.Normal,
@@ -1043,7 +1140,9 @@ fun ReaderScreen(
                                     color = colors.ink,
                                     textAlign = TextAlign.Justify,
                                 ),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { segmentCoordinates[index] = it },
                             )
                         }
                         is ContentSegment.Table -> {
@@ -1073,6 +1172,7 @@ fun ReaderScreen(
                             )
                         }
                     }
+                }
                 }
 
                 // Footer: 28dp below body, 18dp top padding, 1px top border, sans 11sp ink3

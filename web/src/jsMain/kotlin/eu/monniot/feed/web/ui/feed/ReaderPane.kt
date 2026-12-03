@@ -21,6 +21,7 @@ import kotlinx.html.div
 import kotlinx.html.id
 import kotlinx.html.span
 import kotlinx.html.unsafe
+import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 
 private const val READER_PANE_CONTENT_ID = "reader-pane-content"
@@ -351,6 +352,9 @@ private fun TagConsumer<HTMLElement>.readerActionButton(
 }
 
 private fun wireReaderActions(article: ArticleItem, viewModel: FeedViewModel) {
+    // In-page links of the article body (footnotes, tables of contents) scroll inside the reader.
+    (document.getElementById("reader-body") as? HTMLElement)?.let { wireReaderBodyAnchors(it) }
+
     // Open button — open article URL in new tab
     document.getElementById("reader-open-btn")?.addEventListener("click", {
         window.open(article.url, "_blank", "noopener,noreferrer")
@@ -370,5 +374,21 @@ private fun wireReaderActions(article: ArticleItem, viewModel: FeedViewModel) {
     // Mark unread button — undo the auto-mark-on-open
     document.getElementById("reader-mark-unread-btn")?.addEventListener("click", {
         viewModel.markAsUnread(article.id)
+    })
+}
+
+/**
+ * Makes `<a href="#article-anchor-…">` links of an article [body] scroll to their target inside the
+ * reader (AR-09). The sanitizer only emits such links when the target exists. The click is
+ * cancelled: following the link would change `location.hash`, which is the app's router, and
+ * would navigate away from the article. Exposed as `internal` for testing.
+ */
+internal fun wireReaderBodyAnchors(body: HTMLElement) {
+    body.addEventListener("click", { event ->
+        val link = (event.target as? Element)?.closest("a[href^=\"#$ANCHOR_ID_PREFIX\"]") ?: return@addEventListener
+        event.preventDefault()
+        val id = link.getAttribute("href")?.removePrefix("#") ?: return@addEventListener
+        // The sanitizer only emits ids made of letters, digits and `_-.:`, so this selector is safe.
+        body.querySelector("[id=\"$id\"]")?.scrollIntoView()
     })
 }

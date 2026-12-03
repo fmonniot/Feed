@@ -43,7 +43,7 @@ fun sanitizeHtml(html: String): String {
     result = stripTagWithContent(result, "iframe")
 
     // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
-    result = rewriteTags(result)
+    result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result)))
 
     return result
 }
@@ -168,10 +168,9 @@ private val ALLOWED_TAGS = setOf(
  * newline (so `<pre><div>a</div><div>b</div></pre>` keeps one line per div) and an
  * opening one disappears.
  */
-private fun rewriteTags(html: String): String {
-    val tagPattern = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>")
+private fun rewriteTags(html: String, ctx: SanitizeContext): String {
     var preDepth = 0
-    return tagPattern.replace(html) { match ->
+    return TAG_PATTERN.replace(html) { match ->
         val closing = match.groupValues[1] == "/"
         val tag = match.groupValues[2].lowercase()
         val attrs = match.groupValues[3]
@@ -181,7 +180,9 @@ private fun rewriteTags(html: String): String {
         }
 
         when {
-            tag !in ALLOWED_TAGS -> ""
+            // A dropped tag that an in-page link points at (`<span id="fn1">`) leaves an empty
+            // anchor behind, so the link still has somewhere to scroll to (AR-09).
+            tag !in ALLOWED_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
             preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else ""
             // A table inside code keeps its cells apart: a tab after each cell.
             preDepth > 0 && (tag == "td" || tag == "th") -> if (closing) "\t" else ""
@@ -191,7 +192,7 @@ private fun rewriteTags(html: String): String {
             tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table>"
             closing -> "</$tag>"
             else -> {
-                val cleanedAttrs = buildAllowedAttributes(tag, attrs)
+                val cleanedAttrs = buildAllowedAttributes(tag, attrs, ctx)
                 if (cleanedAttrs.isEmpty()) "<$tag>" else "<$tag $cleanedAttrs>"
             }
         }
@@ -199,13 +200,18 @@ private fun rewriteTags(html: String): String {
 }
 
 /** Returns only the safe attributes for a given tag */
-private fun buildAllowedAttributes(tag: String, rawAttrs: String): String {
+private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeContext): String {
     val parts = mutableListOf<String>()
 
     when (tag) {
         "a" -> {
             val href = extractAttr(rawAttrs, "href")
-            if (href != null && isAllowedHref(href)) {
+            val fragment = href?.let { inPageFragment(it) }
+            if (fragment != null) {
+                // In-page link (AR-09): scrolled to inside the reader, never navigated to, so no
+                // target/rel. Links whose target does not exist are left as plain text.
+                if (fragment in ctx.anchorTargets) parts += "href=\"#$ANCHOR_ID_PREFIX$fragment\""
+            } else if (href != null && isAllowedHref(href)) {
                 parts += "href=\"${escapeAttr(href)}\""
                 parts += "rel=\"noopener noreferrer\""
                 parts += "target=\"_blank\""
@@ -252,7 +258,115 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String): String {
         // All other allowed tags: no attributes needed (p, strong, em, etc.)
     }
 
+    // The id an in-page link targets (AR-09), on whichever tag carries it.
+    anchorIdFor(tag, rawAttrs, ctx)?.let { parts += "id=\"$ANCHOR_ID_PREFIX$it\"" }
+
     return parts.joinToString(" ")
+}
+
+/** Per-document state shared by the tag rewriting pass. */
+private class SanitizeContext(
+    /** Ids that exist in the document *and* are linked to by an in-page `href="#…"` (AR-09). */
+    val anchorTargets: Set<String>,
+)
+
+/**
+ * Element ids and `<a name>` anchors are re-emitted under this prefix, so an article's `id="reader-body"`
+ * (or any other id the app itself uses) can never shadow or collide with the reader's own elements.
+ */
+internal const val ANCHOR_ID_PREFIX = "article-anchor-"
+
+/** Ids kept on elements: ASCII-ish, no quote/space/markup characters. */
+private fun isValidAnchorId(id: String): Boolean =
+    id.isNotEmpty() && id.length <= 200 && id.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' || it == ':' }
+
+/** The fragment of an in-page link (`#fn1` gives `fn1`), or null when [raw] is not a `#…` link. */
+private fun inPageFragment(raw: String): String? {
+    val url = normalizeUrlForCheck(raw)
+    if (!url.startsWith("#")) return null
+    return url.substring(1)
+}
+
+/** The first of the `id` / (`<a>` only) `name` values of an element that an in-page link targets. */
+private fun anchorIdFor(tag: String, rawAttrs: String, ctx: SanitizeContext): String? {
+    if (ctx.anchorTargets.isEmpty()) return null
+    val attrs = parseAttributes(rawAttrs)
+    val id = attrs.firstOrNull { it.first == "id" }?.second?.trim()
+    if (id != null && id in ctx.anchorTargets) return id
+    if (tag == "a") {
+        val name = attrs.firstOrNull { it.first == "name" }?.second?.trim()
+        if (name != null && name in ctx.anchorTargets) return name
+    }
+    return null
+}
+
+/** An empty `<a id>` standing in for a dropped element that is an in-page link target. */
+private fun anchorMarker(rawAttrs: String, ctx: SanitizeContext): String {
+    val id = anchorIdFor("", rawAttrs, ctx) ?: return ""
+    return "<a id=\"$ANCHOR_ID_PREFIX$id\"></a>"
+}
+
+/**
+ * Fragments that some `<a href="#…">` links to *and* that exist as an `id` (or `<a name>`) in
+ * [html] (AR-09). A link to anything else cannot scroll anywhere, so it is rendered as plain text.
+ */
+private fun collectAnchorTargets(html: String): Set<String> {
+    val existing = HashSet<String>()
+    val linked = HashSet<String>()
+    for (match in TAG_PATTERN.findAll(html)) {
+        if (match.groupValues[1] == "/") continue
+        val tag = match.groupValues[2].lowercase()
+        val attrs = parseAttributes(match.groupValues[3])
+        for ((name, value) in attrs) {
+            val v = value.trim()
+            if (name == "id" || (name == "name" && tag == "a")) {
+                if (isValidAnchorId(v)) existing += v
+            } else if (name == "href" && tag == "a") {
+                inPageFragment(v)?.takeIf { isValidAnchorId(it) }?.let { linked += it }
+            }
+        }
+    }
+    return existing intersect linked
+}
+
+private val TAG_PATTERN = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>")
+
+/**
+ * Quote-aware attribute parser: `(lowercased name, raw value)` in source order. Unlike
+ * [extractAttr] it cannot mistake `data-id="x"` for `id` or find an attribute name inside another
+ * attribute's value (`class="hidden"`).
+ */
+private fun parseAttributes(raw: String): List<Pair<String, String>> {
+    val out = mutableListOf<Pair<String, String>>()
+    var i = 0
+    val n = raw.length
+    while (i < n) {
+        while (i < n && (raw[i].isWhitespace() || raw[i] == '/')) i++
+        if (i >= n) break
+        val nameStart = i
+        while (i < n && !raw[i].isWhitespace() && raw[i] != '=' && raw[i] != '/') i++
+        val name = raw.substring(nameStart, i).lowercase()
+        while (i < n && raw[i].isWhitespace()) i++
+        var value = ""
+        if (i < n && raw[i] == '=') {
+            i++
+            while (i < n && raw[i].isWhitespace()) i++
+            if (i < n && (raw[i] == '"' || raw[i] == '\'')) {
+                val quote = raw[i]
+                i++
+                val valueStart = i
+                while (i < n && raw[i] != quote) i++
+                value = raw.substring(valueStart, i)
+                if (i < n) i++
+            } else {
+                val valueStart = i
+                while (i < n && !raw[i].isWhitespace()) i++
+                value = raw.substring(valueStart, i)
+            }
+        }
+        if (name.isNotEmpty()) out += name to value
+    }
+    return out
 }
 
 /**

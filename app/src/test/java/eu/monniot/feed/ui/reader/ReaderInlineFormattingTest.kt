@@ -138,4 +138,72 @@ class ReaderInlineFormattingTest {
         assertEquals("a b", text("<p>a <abbr title=\"x\">b</abbr></p>"))
         assertFalse(texts("<p>a <abbr>b</abbr></p>").single().annotatedString.spanStyles.any { it.item.textDecoration != null })
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-09 — footnotes and in-page anchors
+    // ---------------------------------------------------------------------------
+
+    /** Dan Luu / Marc Brooker footnote shape. */
+    private val footnoteArticle =
+        """<p>claim<sup id="fnref1"><a rel="footnote" href="#fn1">1</a></sup>.</p>""" +
+            """<ol><li id="fn1">the note <a href="#fnref1">&#8617;</a></li></ol>"""
+
+    private fun links(s: AnnotatedString) = s.getStringAnnotations("URL", 0, s.length).map { it.item }
+
+    @Test
+    fun ar09_footnoteLinkAndItsBackLinkAreLinks() {
+        val s = single(footnoteArticle)
+        assertEquals(listOf("#fn1", "#fnref1"), links(s))
+    }
+
+    @Test
+    fun ar09_anchorsMapToTheOffsetOfTheirElement() {
+        val seg = texts(footnoteArticle).single()
+        // (the list is a paragraph-style range, whose boundary is itself the line break: see AR-03)
+        assertEquals("claim\u20091.\n1. the note \u21A9", seg.annotatedString.text)
+        // <li id="fn1"> starts at its marker "1. "; <sup id="fnref1"> at the gap before the "1".
+        assertEquals(seg.annotatedString.text.indexOf("1. the note"), seg.anchors["fn1"])
+        assertEquals(seg.annotatedString.text.indexOf('\u2009'), seg.anchors["fnref1"])
+    }
+
+    @Test
+    fun ar09_namedAnchorBeforeAHeading() {
+        val seg = texts("""<p><a href="#sec">go</a></p><h2><a name="sec"></a>Section</h2><p>x</p>""").single()
+        assertEquals(seg.annotatedString.text.indexOf("Section"), seg.anchors["sec"])
+    }
+
+    @Test
+    fun ar09_linkToAMissingAnchorIsPlainText() {
+        val s = single("""<p><a href="#nowhere">top</a> and <a href="#">up</a></p>""")
+        assertEquals("top and up", s.text)
+        assertTrue(links(s).isEmpty())
+        assertTrue(s.getLinkAnnotations(0, s.length).isEmpty())
+    }
+
+    @Test
+    fun ar09_anchorAfterTextAndBeforeAnImageSitsAtTheEndOfThatText() {
+        val segs = segments("""<p><a href="#n">see</a></p><a id="n"></a><img src="https://example.com/i.png"><p>after</p>""")
+        val first = segs.filterIsInstance<ContentSegment.Text>().first()
+        assertEquals("see", first.annotatedString.text)
+        assertEquals(3, first.anchors["n"])
+    }
+
+    @Test
+    fun ar09_anchorBeforeALeadingImageMovesOnToTheNextText() {
+        val segs = segments("""<a id="n"></a><img src="https://example.com/i.png"><p>after <a href="#n">x</a></p>""")
+        val after = segs.filterIsInstance<ContentSegment.Text>().single()
+        assertEquals(0, after.anchors["n"])
+    }
+
+    @Test
+    fun ar09_anchorsAreOnlyRecordedWhenLinkedTo() {
+        val seg = texts("""<p id="unused">a</p><p id="used">b</p><a href="#used">x</a>""").single()
+        assertEquals(setOf("used"), seg.anchors.keys)
+    }
+
+    @Test
+    fun ar09_externalLinksAreUntouched() {
+        val s = single("""<p><a href="https://example.com/x#frag">x</a></p>""")
+        assertEquals(listOf("https://example.com/x#frag"), links(s))
+    }
 }

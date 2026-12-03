@@ -1,6 +1,7 @@
 package eu.monniot.feed.web.ui.feed
 
 import kotlinx.browser.document
+import kotlinx.browser.window
 import org.w3c.dom.HTMLElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,5 +62,107 @@ class ReaderPaneInlineFormattingTest {
     @Test
     fun ar08_unknownInlineTagsAreStillStripped() {
         assertEquals("<p>a b</p>", sanitizeHtml("<p>a <blink>b</blink></p>"))
+    }
+
+    // -------------------------------------------------------------------------
+    // AR-09 — footnotes and in-page anchors
+    // -------------------------------------------------------------------------
+
+    /** Dan Luu / Marc Brooker footnote shape: a numbered reference, and the note with a back link. */
+    private val footnoteArticle =
+        """<p>claim<sup id="fnref1"><a rel="footnote" href="#fn1">1</a></sup>.</p>""" +
+            """<ol><li id="fn1">the note <a href="#fnref1">&#8617;</a></li></ol>"""
+
+    @Test
+    fun ar09_footnoteLinkIsInPageAndKeepsItsTarget() {
+        val result = sanitizeHtml(footnoteArticle)
+        // Was: <a href="#fn1" rel=… target="_blank"> and every id stripped.
+        assertTrue(result.contains("""<a href="#${ANCHOR_ID_PREFIX}fn1">1</a>"""), result)
+        assertTrue(result.contains("""<li id="${ANCHOR_ID_PREFIX}fn1">"""), result)
+        assertFalse(result.contains("_blank"), "in-page links must not open a new tab: $result")
+    }
+
+    @Test
+    fun ar09_backLinkTargetsTheReferenceMarker() {
+        val result = sanitizeHtml(footnoteArticle)
+        assertTrue(result.contains("""<sup id="${ANCHOR_ID_PREFIX}fnref1">"""), result)
+        assertTrue(result.contains("""href="#${ANCHOR_ID_PREFIX}fnref1""""), result)
+    }
+
+    @Test
+    fun ar09_everyInPageLinkResolvesToAnElementInTheDom() {
+        val body = dom(footnoteArticle)
+        val links = body.querySelectorAll("a[href^='#']")
+        assertTrue(links.length > 0)
+        for (i in 0 until links.length) {
+            val id = (links.item(i) as org.w3c.dom.Element).getAttribute("href")!!.removePrefix("#")
+            assertTrue(body.querySelector("[id=\"$id\"]") != null, "no element with id $id")
+        }
+    }
+
+    @Test
+    fun ar09_namedAnchorsBecomeTargets() {
+        // Juho Snellman style: <a name="x"></a> then a link to it.
+        val result = sanitizeHtml("""<p><a href="#sec">go</a></p><h2><a name="sec"></a>Section</h2>""")
+        assertTrue(result.contains("""<a id="${ANCHOR_ID_PREFIX}sec"></a>"""), result)
+        assertTrue(result.contains("""href="#${ANCHOR_ID_PREFIX}sec""""), result)
+    }
+
+    @Test
+    fun ar09_targetOnAnElementOfADroppedTagLeavesAMarker() {
+        val result = sanitizeHtml("""<a href="#n1">1</a> <span id="n1">note</span>""")
+        assertTrue(result.contains("""<a id="${ANCHOR_ID_PREFIX}n1"></a>note"""), result)
+    }
+
+    @Test
+    fun ar09_linkWithoutATargetIsPlainText() {
+        // Was a link to <app origin>/#missing in a new tab.
+        assertEquals("<p><a>top</a></p>", sanitizeHtml("""<p><a href="#missing">top</a></p>"""))
+        assertEquals("<p><a>top</a></p>", sanitizeHtml("""<p><a href="#">top</a></p>"""))
+    }
+
+    @Test
+    fun ar09_idsNobodyLinksToAreDropped() {
+        assertEquals("<p>a</p>", sanitizeHtml("""<p id="reader-body" class="x">a</p>"""))
+    }
+
+    @Test
+    fun ar09_articleIdsCannotShadowTheAppsOwnIds() {
+        // The prefix keeps `id="reader-body"` from an article away from the reader's own element.
+        val result = sanitizeHtml("""<a href="#reader-open-btn">x</a><p id="reader-open-btn">y</p>""")
+        assertFalse(result.contains("""id="reader-open-btn""""), result)
+        assertTrue(result.contains("""id="${ANCHOR_ID_PREFIX}reader-open-btn""""), result)
+    }
+
+    @Test
+    fun ar09_idsWithUnsafeCharactersAreNeverEmitted() {
+        val result = sanitizeHtml("""<a href="#a b">x</a><p id="a b">y</p><a href="#q&quot;">z</a>""")
+        assertFalse(result.contains("id=\"" + ANCHOR_ID_PREFIX + "a b"), result)
+    }
+
+    @Test
+    fun ar09_clickOnAFootnoteLinkScrollsTheReaderWithoutNavigating() {
+        val scroller = document.createElement("div") as HTMLElement
+        scroller.setAttribute("style", "height:100px;overflow-y:auto;position:fixed;top:0;left:0;width:300px")
+        val body = document.createElement("div") as HTMLElement
+        body.innerHTML = sanitizeHtml(
+            """<p><a href="#fn1">1</a></p><div id="spacer"></div><ol><li id="fn1">note</li></ol>""",
+        )
+        // The sanitizer drops `style`, so the spacer is sized after the fact.
+        (body.querySelector("div") as HTMLElement).style.height = "2000px"
+        scroller.appendChild(body)
+        document.body!!.appendChild(scroller)
+        try {
+            wireReaderBodyAnchors(body)
+            val hashBefore = window.location.hash
+            val link = body.querySelector("a")!!
+            val event = org.w3c.dom.events.MouseEvent("click", org.w3c.dom.events.MouseEventInit(bubbles = true, cancelable = true))
+            link.dispatchEvent(event)
+            assertTrue(event.defaultPrevented, "navigation must be cancelled")
+            assertEquals(hashBefore, window.location.hash, "the router's hash must not change")
+            assertTrue(scroller.scrollTop > 500, "reader must have scrolled to the note, scrollTop=${scroller.scrollTop}")
+        } finally {
+            document.body!!.removeChild(scroller)
+        }
     }
 }
