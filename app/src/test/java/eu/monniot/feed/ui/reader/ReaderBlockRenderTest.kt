@@ -1,7 +1,9 @@
 package eu.monniot.feed.ui.reader
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import eu.monniot.feed.shared.ArticleItem
 import eu.monniot.feed.ui.theme.FeedTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,5 +71,39 @@ class ReaderBlockRenderTest {
         composeTestRule.onNodeWithText("The body text").assertExists()
         // Only the reader's own title: the body heading is gone (it would be a second node).
         composeTestRule.onAllNodesWithText("Why Cloud Matters", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun ar32_aWideCodeLineIsNotWrappedAndTheBlockIsRendered() {
+        // A 300-character line in a 120dp column: with soft wrap it would be many visual lines.
+        val wide = "val x = " + "veryLongIdentifier + ".repeat(15) + "1"
+        val code = htmlToContentSegments("<pre><code>$wide\nsecond line</code></pre>", Color.Blue)
+            .single() as ContentSegment.Text
+        var lines = -1
+
+        composeTestRule.setContent {
+            FeedTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(120.dp)) {
+                    ReaderCodeBlock(segment = code, fontSize = 18, onTextLayout = { lines = it.lineCount })
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag(READER_CODE_TAG).assertExists()
+        composeTestRule.runOnIdle { assertEquals("one line per source line, no soft wrapping", 2, lines) }
+    }
+
+    @Test
+    fun ar32_readerScreenShowsAPreAsACodeBlock() {
+        val article = ArticleItem(
+            id = "1", title = "T", description = "<p>above</p><pre>x = 1</pre><p>below</p>", pubDate = "1h",
+            source = "feed", url = "https://example.com/a", feedTitle = "F", excerpt = "x", minutesToRead = 1,
+        )
+
+        composeTestRule.setContent { FeedTheme { ReaderScreen(article = article, fontSize = 18, onBack = {}) } }
+
+        composeTestRule.onNodeWithTag(READER_CODE_TAG).assertExists()
+        composeTestRule.onNodeWithText("above").assertExists()
+        composeTestRule.onNodeWithText("below").assertExists()
     }
 }

@@ -154,4 +154,40 @@ class ReaderContentTest {
         assertEquals(1, sizes.size)
         assertEquals(true, text.spanStyles.any { it.item.fontFamily != null })
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-32 — wide <pre> is its own scrollable code block
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar32_aPreIsItsOwnCodeSegmentBetweenTheParagraphs() {
+        val wide = "val x = " + "veryLongIdentifier + ".repeat(20) + "1"
+        val texts = segments("<p>before</p><pre><code>$wide\nsecond</code></pre><p>after</p>").filterIsInstance<ContentSegment.Text>()
+        assertEquals(listOf("before", "$wide\nsecond", "after"), texts.map { it.annotatedString.text })
+        assertEquals(listOf(false, true, false), texts.map { it.code })
+    }
+
+    @Test
+    fun ar32_theCodeSegmentEndsWithItsLastLine() {
+        val code = segments("<pre>a\nb\n\n</pre>").single() as ContentSegment.Text
+        assertEquals("a\nb", code.annotatedString.text)
+        assertEquals(true, code.code)
+    }
+
+    @Test
+    fun ar32_anEmptyPreDoesNotSplitTheTextAroundIt() {
+        assertEquals("a\n\nb", render("<p>a</p><pre> </pre><p>b</p>"))
+    }
+
+    @Test
+    fun ar32_inlineCodeStaysInTheText() {
+        val segs = segments("<p>call <code>f(x)</code> now</p>")
+        assertEquals(1, segs.size)
+        assertEquals(false, (segs.single() as ContentSegment.Text).code)
+    }
+
+    @Test
+    fun ar32_theHtmlToAnnotatedStringWrapperKeepsTheGapAroundCode() {
+        assertEquals("a\n\ncode\n\nb", htmlToAnnotatedString("<p>a</p><pre>code</pre><p>b</p>", Color.Blue).text)
+    }
 }

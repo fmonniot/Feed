@@ -97,4 +97,37 @@ class ReaderPaneContentTest {
             sanitizeHtml("<div>a</div><div><br/></div><div><br/></div><div><br/></div><div>b</div>"),
         )
     }
+
+    // -------------------------------------------------------------------------
+    // AR-32 — very long tokens and wide code
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar32_theBodyWrapsAnUnbrokenTokenInsteadOfOverflowing() {
+        // Coeur de Sylva 2622 shape: a ruler of 200 dashes.
+        val ruler = "-".repeat(200)
+        val host = document.createElement("div") as HTMLElement
+        host.style.width = "300px"
+        document.body?.appendChild(host)
+        try {
+            eu.monniot.feed.web.ui.dom.render(host) { renderArticleView(article("<p>$ruler</p>"), fontSize = 18) }
+            val body = host.querySelector("[data-reader-body]") as HTMLElement
+            assertEquals("anywhere", body.style.getPropertyValue("overflow-wrap"))
+            // Laid out: the token wrapped inside the 300px host instead of widening it.
+            assertTrue(body.scrollWidth <= 300, "scrollWidth=${body.scrollWidth}")
+        } finally {
+            document.body?.removeChild(host)
+        }
+    }
+
+    @Test
+    fun ar32_aWidePreStaysOneLineAndKeepsItsOwnScroll() {
+        val wide = "val x = " + "veryLongIdentifier + ".repeat(20) + "1"
+        val body = render(article("<pre><code>$wide</code></pre>"))
+        val pre = body.querySelector("pre")
+        assertNotNull(pre)
+        assertEquals(wide, pre.textContent)
+        // Not flattened into prose: the element that tokens.css gives `overflow-x: auto` is still there.
+        assertEquals(1, body.querySelectorAll("pre > code").length)
+    }
 }

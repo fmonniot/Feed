@@ -375,10 +375,11 @@ class ReaderBlockStructureTest {
     fun ar06_xmpContentIsRenderedAsACodeBlock() {
         // Was: nothing at all (jsoup keeps <xmp> content as raw data, not text nodes)
         val code = "int x = a < b;\n  return x;"
-        val text = firstText("<p>before</p><xmp>$code</xmp><p>after</p>")
-        assertEquals("before\n\n$code\n\nafter", text.text)
-        val start = text.text.indexOf("int x")
-        assertEquals(true, hasMonospace(text, start, start + code.length))
+        // AR-32: a code block is its own segment between the two paragraphs.
+        val texts = segments("<p>before</p><xmp>$code</xmp><p>after</p>").filterIsInstance<ContentSegment.Text>()
+        assertEquals(listOf("before", code, "after"), texts.map { it.annotatedString.text })
+        assertEquals(listOf(false, true, false), texts.map { it.code })
+        assertEquals(true, hasMonospace(texts[1].annotatedString, 0, code.length))
     }
 
     @Test
@@ -396,7 +397,7 @@ class ReaderBlockStructureTest {
     @Test
     fun ar06_preWithDivChildrenDoesNotDoubleTheBreaks() {
         val html = "<pre><div>a</div><div>b</div></pre><p>after</p>"
-        assertEquals("a\nb\n\nafter", render(html))
+        assertEquals("a\nb|after", render(html))
     }
 
     @Test

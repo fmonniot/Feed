@@ -205,6 +205,12 @@
   margin: 1em 0;
 }
 
+/* Code and tables scroll sideways on their own; the reader body's `overflow-wrap: anywhere` (inline
+   style, AR-32) is for prose and must not break their lines or columns. */
+[data-reader-body] :is(pre, table) {
+  overflow-wrap: normal;
+}
+
 /* All code/samp/kbd elements: monospace font */
 [data-reader-body] code,
 [data-reader-body] samp,

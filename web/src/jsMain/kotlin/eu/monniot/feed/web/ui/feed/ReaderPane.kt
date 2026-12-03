@@ -217,6 +217,7 @@ internal fun TagConsumer<HTMLElement>.renderArticleView(
                 append("line-height: 1.12;")
                 append("color: var(--feed-ink);")
                 append("margin-bottom: 24px;")
+                append("overflow-wrap: anywhere;")
             }
             +article.title
         }
@@ -267,6 +268,9 @@ internal fun TagConsumer<HTMLElement>.renderArticleView(
                 append("line-height: 1.65;")
                 append("color: var(--feed-ink);")
                 append("text-wrap: pretty;")
+                // A very long unbroken token (a ruler of dashes, a jar name) wraps instead of
+                // overflowing the column (AR-32). <pre> and tables keep their own scroll (tokens.css).
+                append("overflow-wrap: anywhere;")
             }
             // Inject sanitized HTML
             // A plain-text body (no tags) keeps its newlines as paragraphs / <br> (AR-21); a first block that

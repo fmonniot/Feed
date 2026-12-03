@@ -133,10 +133,13 @@ sealed class ContentSegment {
     /**
      * Styled text. [anchors] maps an in-page link target (`id` / `<a name>` that some `href="#…"`
      * points at) to its character offset in [annotatedString], so the reader can scroll to it (AR-09).
+     * A [code] segment is one `<pre>` / `<xmp>` block: the reader shows it on a panel, never wraps its lines
+     * and scrolls it sideways (AR-32).
      */
     data class Text(
         val annotatedString: AnnotatedString,
         val anchors: Map<String, Int> = emptyMap(),
+        val code: Boolean = false,
     ) : ContentSegment()
 
     /**
@@ -492,6 +495,9 @@ private fun convertHtml(
         else -> null
     }
 
+    /** True while a `<pre>` block is being written: [flushText] then emits it as a code segment (AR-32). */
+    var nextFlushIsCode = false
+
     /** Open `<pre>` / `<code>` scopes: the code size is applied by the outermost one only. */
     var codeDepth = 0
 
@@ -591,14 +597,16 @@ private fun convertHtml(
             }
             builder.pop()
         }
-        val built = builder.toAnnotatedString()
+        val raw = builder.toAnnotatedString()
+        // A code block ends with its last line: no trailing blank lines under the panel.
+        val built = if (nextFlushIsCode) raw.subSequence(0, raw.text.trimEnd('\n').length) else raw
         // Drop pure-whitespace segments (e.g. the newline text node between two
         // adjacent <img>s) so they don't render as a stray blank Text composable.
         if (built.isNotBlank() && !markerOnly) {
             // An anchor with no text after it in this segment sits at its end.
             for (id in pendingAnchors) anchors.putIfAbsent(id, built.length)
             pendingAnchors.clear()
-            segments.add(ContentSegment.Text(built, anchors))
+            segments.add(ContentSegment.Text(built, anchors, code = nextFlushIsCode))
         } else {
             // The text was dropped: its anchors move on to whatever text comes next.
             pendingAnchors.addAll(0, anchors.keys)
@@ -893,8 +901,17 @@ private fun convertHtml(
                 // <xmp> is obsolete "preformatted, markup shown literally": jsoup keeps its
                 // content as raw data rather than text nodes, so it needs the DataNode case below.
                 "pre", "xmp" -> {
-                    startBlock(2)
-                    withCodeScope {
+                    // A code block is its own segment (panel, no wrapping, horizontal scroll: AR-32). An
+                    // empty one is only a paragraph gap, and must not split the text around it.
+                    val hasCode = node.wholeText().isNotBlank() || node.data().isNotBlank()
+                    if (hasCode) {
+                        flushText()
+                        nextFlushIsCode = true
+                    } else {
+                        startBlock(2)
+                    }
+                    // A blank <pre> contributes nothing but the gap.
+                    if (hasCode) withCodeScope {
                         // Preserve whitespace: use wholeText for text nodes inside <pre>
                         val inlineTags = setOf("code", "samp", "kbd", "span", "a", "strong", "em", "b", "i", "mark", "small", "sub", "sup")
                         fun appendPreNode(n: Node) {
@@ -915,6 +932,10 @@ private fun convertHtml(
                             }
                         }
                         node.childNodes().forEach { appendPreNode(it) }
+                    }
+                    if (hasCode) {
+                        flushText()
+                        nextFlushIsCode = false
                     }
                     ensureBreak(2)
                 }
@@ -1067,9 +1088,13 @@ fun htmlToAnnotatedString(
     accentColor: androidx.compose.ui.graphics.Color,
     baseUri: String = "",
 ): AnnotatedString = buildAnnotatedString {
+    var previous: ContentSegment.Text? = null
     htmlToContentSegments(html, accentColor, baseUri).forEach { segment ->
         if (segment is ContentSegment.Text) {
+            // A code block is its own segment: keep the paragraph gap that separates it from its neighbours.
+            if (previous?.let { it.code || segment.code } == true) append("\n\n")
             append(segment.annotatedString)
+            previous = segment
         }
     }
 }
@@ -1356,7 +1381,14 @@ fun ReaderScreen(
                 CompositionLocalProvider(LocalUriHandler provides bodyUriHandler) {
                     bodySegments.forEachIndexed { index, segment ->
                         when (segment) {
-                            is ContentSegment.Text -> {
+                            is ContentSegment.Text -> if (segment.code) {
+                                ReaderCodeBlock(
+                                    segment = segment,
+                                    fontSize = fontSize,
+                                    onTextLayout = { segmentLayouts[index] = it },
+                                    textModifier = Modifier.onGloballyPositioned { segmentCoordinates[index] = it },
+                                )
+                            } else {
                                 Text(
                                     text = segment.annotatedString,
                                     onTextLayout = { segmentLayouts[index] = it },
