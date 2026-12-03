@@ -485,4 +485,20 @@ class ReaderBlockStructureTest {
         val html = """<table><tr><td rowspan="1">a</td><td>b</td></tr></table>"""
         assertEquals(true, segments(html).single() is ContentSegment.Table)
     }
+
+    @Test
+    fun review_tableInsideAListItemDoesNotStrandTheMarker() {
+        val html = "<ul><li><table><tr><td>a</td><td>b</td></tr></table></li></ul>"
+        assertEquals(listOf("Table"), segments(html).map { it::class.simpleName })
+    }
+
+    @Test
+    fun review_imageOnlyListItemDoesNotStrandTheMarker() {
+        assertEquals("<Image>", render("""<ul><li><img src="https://e.com/a.png"></li></ul>"""))
+    }
+
+    @Test
+    fun review_listItemWithTextBeforeAnImageKeepsItsMarker() {
+        assertEquals("• look|<Image>", render("""<ul><li>look <img src="https://e.com/a.png"></li></ul>""").replace(" |", "|"))
+    }
 }

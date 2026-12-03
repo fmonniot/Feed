@@ -383,6 +383,9 @@ fun htmlToContentSegments(
     }
 
     fun flushText() {
+        // A list marker with nothing after it (`<li><table>…</table></li>`, `<li><img></li>`)
+        // would become a stranded "• " segment; drop it.
+        val markerOnly = atItemStart
         closeFrame()
         // Close every span still open on the current builder, recording a legacy
         // "URL" string annotation for the portion of each link accumulated so far
@@ -402,7 +405,7 @@ fun htmlToContentSegments(
         val built = builder.toAnnotatedString()
         // Drop pure-whitespace segments (e.g. the newline text node between two
         // adjacent <img>s) so they don't render as a stray blank Text composable.
-        if (built.isNotBlank()) {
+        if (built.isNotBlank() && !markerOnly) {
             segments.add(ContentSegment.Text(built))
         }
         // Re-open the same spans on a fresh builder so styling/links continue past
