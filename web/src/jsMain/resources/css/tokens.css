@@ -205,6 +205,12 @@
   margin: 1em 0;
 }
 
+/* Code and tables scroll sideways on their own; the reader body's `overflow-wrap: anywhere` (inline
+   style, AR-32) is for prose and must not break their lines or columns. */
+[data-reader-body] :is(pre, table) {
+  overflow-wrap: normal;
+}
+
 /* All code/samp/kbd elements: monospace font */
 [data-reader-body] code,
 [data-reader-body] samp,
@@ -227,3 +233,138 @@
 [data-reader-body] :not(pre) > kbd {
   box-shadow: 0 1px 0 var(--feed-border);
 }
+
+/* ── Inline formatting (reader body, AR-08) ── */
+
+/* sup/sub with no line-height of their own do not push the lines apart. */
+[data-reader-body] :is(sup, sub) {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+/* A footnote marker (<sup><a href="#fn1">1</a></sup>) is kept apart from the word before it. */
+[data-reader-body] sup:has(> a) {
+  margin-left: 0.15em;
+}
+
+[data-reader-body] small { font-size: 0.85em; }
+[data-reader-body] abbr[title] { text-decoration: underline dotted; }
+
+/* ── Block structure (reader body) ── */
+
+/* Section-like containers are separated by a paragraph gap, like on Android (AR-01).
+   Plain <div> stays margin-less: it is only a line break, as in a browser. */
+[data-reader-body] :is(section, article, aside, header, footer, nav, main, details, dl) {
+  margin: 1em 0;
+}
+
+/* Headings: a compact scale tied to the reader's font size (em), so <h1> does not
+   balloon to the browser default 2em and <h4>–<h6> stay distinguishable from body text (AR-02). */
+[data-reader-body] :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 1.2em 0 0.5em;
+}
+[data-reader-body] h1 { font-size: 1.5em; }
+[data-reader-body] h2 { font-size: 1.3em; }
+[data-reader-body] h3 { font-size: 1.15em; }
+[data-reader-body] :is(h4, h5, h6) { font-size: 1em; }
+
+/* Lists (AR-03): paragraphs inside items must not double the item spacing. */
+[data-reader-body] li > p { margin: 0.25em 0; }
+[data-reader-body] li > :is(ul, ol) { margin: 0.25em 0; }
+
+/* Tables (AR-04): the sanitizer wraps every <table> in a scroll container. */
+[data-reader-body] div[data-table-scroll] {
+  overflow-x: auto;
+  margin: 1em 0;
+}
+[data-reader-body] table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+[data-reader-body] :is(th, td) {
+  border: 1px solid var(--feed-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+[data-reader-body] th {
+  background: var(--feed-panel);
+  font-weight: 600;
+}
+[data-reader-body] caption {
+  font-weight: 600;
+  padding: 0 0 6px;
+  text-align: left;
+}
+
+/* Figures, rules, definition lists, disclosure widgets (AR-05). */
+[data-reader-body] figure { margin: 1em 0; }
+[data-reader-body] figure img { display: block; margin: 0 auto; }
+[data-reader-body] figcaption {
+  font-family: var(--feed-font-sans);
+  font-size: 0.8em;
+  color: var(--feed-ink3);
+  margin-top: 0.4em;
+}
+/* Caption from an image's title attribute, e.g. xkcd's punchline (AR-15). */
+[data-reader-body] [data-image-caption] {
+  display: block;
+  font-family: var(--feed-font-sans);
+  font-size: 0.8em;
+  line-height: 1.5;
+  color: var(--feed-ink3);
+  margin: 0.4em 0 1em;
+}
+/* Link row standing in for an embedded video / player (AR-17). Built by the sanitizer only. */
+[data-reader-body] a[data-embed] {
+  display: block;
+  margin: 1em 0;
+  border: 1px solid var(--feed-border);
+  border-radius: 6px;
+  background: var(--feed-panel);
+  color: var(--feed-ink);
+  text-decoration: none;
+  overflow: hidden;
+  font-family: var(--feed-font-sans);
+}
+[data-reader-body] a[data-embed]:hover { border-color: var(--feed-ink3); }
+[data-reader-body] a[data-embed] [data-embed-thumb] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  margin: 0 0 10px;
+}
+[data-reader-body] a[data-embed] > span {
+  display: block;
+  padding: 0 14px;
+}
+[data-reader-body] a[data-embed] > span:first-child { padding-top: 12px; }
+[data-reader-body] a[data-embed] > span:last-child { padding-bottom: 12px; }
+[data-reader-body] a[data-embed] [data-embed-title] { font-family: var(--feed-font-serif); font-weight: 600; }
+[data-reader-body] a[data-embed] [data-embed-label] { color: var(--feed-accent); font-size: 0.85em; font-weight: 500; margin-top: 2px; }
+[data-reader-body] a[data-embed] [data-embed-host] { color: var(--feed-ink3); font-size: 0.7em; }
+[data-reader-body] hr {
+  border: 0;
+  border-top: 1px solid var(--feed-border);
+  margin: 1.5em 0;
+}
+[data-reader-body] dt { font-weight: 600; }
+[data-reader-body] dd { margin: 0 0 0.5em 1.5em; }
+[data-reader-body] summary { font-weight: 600; cursor: pointer; }
+
+/* Blockquotes (AR-07): a quote bar and indent, matching Android's indented italic quote.
+   Nested quotes keep stacking their own bar. */
+[data-reader-body] blockquote {
+  margin: 1em 0;
+  padding: 0 0 0 1em;
+  border-left: 3px solid var(--feed-border);
+  color: var(--feed-ink2);
+  font-style: italic;
+}
+[data-reader-body] blockquote > :first-child { margin-top: 0; }
+[data-reader-body] blockquote > :last-child { margin-bottom: 0; }

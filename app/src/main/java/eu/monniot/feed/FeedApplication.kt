@@ -1,6 +1,11 @@
 package eu.monniot.feed
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.svg.SvgDecoder
 import com.russhwolf.settings.SharedPreferencesSettings
 import eu.monniot.feed.shared.SharedFeedRepository
 import eu.monniot.feed.shared.api.AuthApi
@@ -21,7 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class FeedApplication : Application() {
+class FeedApplication : Application(), SingletonImageLoader.Factory {
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -66,6 +71,9 @@ class FeedApplication : Application() {
         }
     }
 
+    /** The image loader behind every `AsyncImage` (reader images): see [buildImageLoader]. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader = buildImageLoader(context)
+
     val clearCookies: () -> Unit = {
         appScope.launch { clearHttpClientCookies() }
     }
@@ -73,6 +81,23 @@ class FeedApplication : Application() {
     internal suspend fun probeSession() =
         probeSessionWith(feedApi, sessionManager)
 }
+
+/**
+ * The app's Coil image loader (AR-16). On top of the defaults (network fetching comes from
+ * `coil-network-okhttp` through the service loader) it can decode SVG images (`.svg` files, 80 prod
+ * images) and animated GIF / animated WebP, which would otherwise show only their first frame or
+ * nothing. [AnimatedImageDecoder] is the platform `ImageDecoder`, so it needs API 28; minSdk is 36.
+ *
+ * Extracted as a package-level function so it can be tested without constructing a full
+ * [FeedApplication].
+ */
+internal fun buildImageLoader(context: PlatformContext): ImageLoader =
+    ImageLoader.Builder(context)
+        .components {
+            add(SvgDecoder.Factory())
+            add(AnimatedImageDecoder.Factory())
+        }
+        .build()
 
 /**
  * Probes the server to confirm the persisted session is still valid.

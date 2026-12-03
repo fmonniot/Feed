@@ -8,6 +8,8 @@ import eu.monniot.feed.shared.api.FeedParseError
 import eu.monniot.feed.shared.api.OpmlImportResult
 import eu.monniot.feed.shared.sync.ArticleFilter
 import eu.monniot.feed.shared.sync.FeedMeta
+import eu.monniot.feed.shared.util.cleanTitle
+import eu.monniot.feed.shared.util.effectivePublished
 import eu.monniot.feed.shared.util.epochSecondsToInstant
 import eu.monniot.feed.shared.util.excerpt
 import eu.monniot.feed.shared.util.feedHue
@@ -15,6 +17,8 @@ import eu.monniot.feed.shared.util.getRelativeTime
 import eu.monniot.feed.shared.util.minutesToRead
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 data class ArticleItem(
     val id: String,
@@ -33,13 +37,17 @@ data class ArticleItem(
     val linkStatus: Int? = null,
 )
 
-fun Article.toArticleItem(feedsById: Map<Int, FeedMeta>): ArticleItem {
+fun Article.toArticleItem(
+    feedsById: Map<Int, FeedMeta>,
+    nowSeconds: Long = Clock.System.now().epochSeconds,
+): ArticleItem {
     val feed = feedsById[feed_id]
     return ArticleItem(
         id = id.toString(),
-        title = title ?: "Untitled",
+        title = cleanTitle(title),
         description = content.orEmpty(),
-        pubDate = published?.let { getRelativeTime(epochSecondsToInstant(it)) } ?: "",
+        pubDate = effectivePublished(published, fetched_at, nowSeconds)
+            ?.let { getRelativeTime(epochSecondsToInstant(it), Instant.fromEpochSeconds(nowSeconds)) } ?: "",
         source = "Feed",
         url = link.orEmpty(),
         feedTitle = feed?.displayName,

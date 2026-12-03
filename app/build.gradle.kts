@@ -222,6 +222,9 @@ dependencies {
     // htmlToContentSegments. coil-network-okhttp wires up network image loading.
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // SVG (AR-16) and animated GIF / WebP decoders, registered in FeedApplication.newImageLoader.
+    implementation(libs.coil.svg)
+    implementation(libs.coil.gif)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
