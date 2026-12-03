@@ -380,4 +380,55 @@ class ReaderPaneInlineFormattingTest {
         // A link to a hidden element has nowhere to go: plain text.
         assertEquals("<a>1</a>", sanitizeHtml("""<a href="#n">1</a><span id="n" style="display:none">x</span>"""))
     }
+
+    // -------------------------------------------------------------------------
+    // Review of category B — hidden elements with omissible end tags, comments
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun review_hiddenParagraphWithoutEndTagStopsAtTheNextParagraph() {
+        // Was: `sameTag` counted the next <p> as nested and the rest of the article went with it.
+        assertEquals("<div><p>b</div><p>rest</p>", sanitizeHtml("""<div><p hidden>a<p>b</div><p>rest</p>"""))
+    }
+
+    @Test
+    fun review_hiddenListItemWithoutEndTagStopsAtTheNextItem() {
+        val result = sanitizeHtml("""<ul><li hidden>x<li>y</ul><p>The whole article</p>""")
+        assertEquals("<ul><li>y</ul><p>The whole article</p>", result)
+    }
+
+    @Test
+    fun review_hiddenItemKeepsItsNestedListsAndStopsAtItsOwnEndTag() {
+        val result = sanitizeHtml("""<ul><li hidden>x<ul><li>nested</li></ul></li><li>y</li></ul>""")
+        assertEquals("<ul><li>y</li></ul>", result)
+    }
+
+    @Test
+    fun review_hiddenTableCellsAndDefinitionsEndAtTheirSiblings() {
+        assertEquals(
+            "<div data-table-scroll><table><tr><td>b</tr></table></div>",
+            sanitizeHtml("""<table><tr><td hidden>a<td>b</tr></table>"""),
+        )
+        assertEquals("<dl><dd>two</dl>", sanitizeHtml("""<dl><dt hidden>one<dd>two</dl>"""))
+    }
+
+    @Test
+    fun review_aHiddenOpenSpanCannotDeleteTheRestOfTheArticle() {
+        // Nothing closes the span at all: only the text up to the next tag goes.
+        assertEquals("<p>a</p><p>kept</p>", sanitizeHtml("""<p>a</p><span style="display:none">secret<p>kept</p>"""))
+        assertEquals("<p>kept</p>", sanitizeHtml("""<span hidden>secret"""  + """<p>kept</p>"""))
+    }
+
+    @Test
+    fun review_tagsInsideCommentsAreNotElements() {
+        // Outlook conditional comment: the hidden span inside never closes.
+        val result = sanitizeHtml("""<!--[if mso]><span style="display:none">x<![endif]--><p>Real content</p>""")
+        assertEquals("<p>Real content</p>", result)
+    }
+
+    @Test
+    fun review_commentsAreRemovedAndAnUnterminatedOneRunsToTheEnd() {
+        assertEquals("<p>a</p><p>b</p>", sanitizeHtml("<p>a</p><!-- more --><p>b</p>"))
+        assertEquals("<p>a</p>", sanitizeHtml("<p>a</p><!-- never closed <p>b</p>"))
+    }
 }

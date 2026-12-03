@@ -39,6 +39,9 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     // Step 0: <xmp> (obsolete "show the markup literally") becomes an escaped <pre>, before any
     // tag handling can mistake the code's own `<`/`>` for markup (AR-06).
     var result = convertXmpToPre(html)
+    // Comments (`<!--[if mso]> … <![endif]-->`) are markup we never render, and tags inside one must
+    // not be read as real elements by the passes below.
+    result = stripComments(result)
     result = stripTagWithContent(result, "script")
     result = stripTagWithContent(result, "style")
     result = stripTagWithContent(result, "iframe")
@@ -319,11 +322,54 @@ private fun isHiddenElement(rawAttrs: String): Boolean {
     }
 }
 
+/** Opening tags that implicitly close an open `<p>` (the HTML parser's "closes a p element" list). */
+private val CLOSES_P = setOf(
+    "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figcaption", "figure",
+    "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre",
+    "section", "table", "ul",
+)
+
+/**
+ * Elements whose end tag HTML lets authors omit, mapped to the opening tags that end them when met
+ * directly in their content (`<li>x<li>y` is two items). Needed to find where a hidden one stops.
+ */
+private val IMPLICIT_END = mapOf(
+    "p" to CLOSES_P,
+    "li" to setOf("li"),
+    "dt" to setOf("dt", "dd"),
+    "dd" to setOf("dt", "dd"),
+    "tr" to setOf("tr", "tbody", "thead", "tfoot"),
+    "td" to setOf("td", "th", "tr", "tbody", "thead", "tfoot"),
+    "th" to setOf("td", "th", "tr", "tbody", "thead", "tfoot"),
+    "option" to setOf("option", "optgroup"),
+)
+
+/** Removes `<!-- … -->` comments (an unterminated one runs to the end, as in browsers). */
+private fun stripComments(html: String): String {
+    if (!html.contains("<!--")) return html
+    val out = StringBuilder()
+    var i = 0
+    while (i < html.length) {
+        val open = html.indexOf("<!--", i)
+        if (open == -1) {
+            out.append(html, i, html.length)
+            break
+        }
+        out.append(html, i, open)
+        val close = html.indexOf("-->", open + 4)
+        if (close == -1) break
+        i = close + 3
+    }
+    return out.toString()
+}
+
 /**
  * Removes every hidden element (see [isHiddenElement]) together with its subtree (AR-14): the
  * Android Developers' Blog hero `<img style="display:none">`, `<span style="display: none">`
- * blocks, decorative `aria-hidden` icons. The end of the subtree is the matching closing tag; for
- * markup that never closes the element, the subtree ends where an enclosing element closes.
+ * blocks, decorative `aria-hidden` icons. The end of the subtree is the matching closing tag;
+ * elements with an omissible end tag (`<p>`, `<li>`, …) also end where the next sibling starts, and
+ * markup that never closes the element ends it where an enclosing element closes. As a last resort
+ * (nothing closes it at all) only the text up to the next tag goes, never the rest of the article.
  */
 private fun stripHiddenElements(html: String): String {
     if (!HIDDEN_HINT.containsMatchIn(html)) return html
@@ -341,16 +387,22 @@ private fun stripHiddenElements(html: String): String {
         out.append(html, copied, m.range.first)
         var end = m.range.last + 1
         if (tag !in VOID_TAGS && !m.value.endsWith("/>")) {
+            val endedBy = IMPLICIT_END[tag]
             var sameTag = 0 // nested openings of the hidden element's own tag
             var depth = 0 // open elements inside the hidden one
             var j = mi + 1
-            end = html.length
+            // Nothing closes it: drop the text up to the next tag, not the rest of the document.
+            end = matches.getOrNull(mi + 1)?.range?.first ?: html.length
             while (j < matches.size) {
                 val c = matches[j]
                 val name = c.groupValues[2].lowercase()
                 j++
                 if (name in VOID_TAGS) continue
                 if (c.groupValues[1] != "/") {
+                    if (depth == 0 && endedBy != null && name in endedBy) {
+                        end = c.range.first // the next sibling starts: the hidden element ended implicitly
+                        break
+                    }
                     if (name == tag) sameTag++
                     depth++
                 } else if (name == tag && sameTag == 0) {
