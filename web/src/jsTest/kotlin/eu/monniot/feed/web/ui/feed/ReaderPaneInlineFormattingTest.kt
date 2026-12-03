@@ -431,4 +431,34 @@ class ReaderPaneInlineFormattingTest {
         assertEquals("<p>a</p><p>b</p>", sanitizeHtml("<p>a</p><!-- more --><p>b</p>"))
         assertEquals("<p>a</p>", sanitizeHtml("<p>a</p><!-- never closed <p>b</p>"))
     }
+
+    @Test
+    fun review_aDataHrefAttributeIsNotTheLinksHref() {
+        // `<a data-href="#fn1" href="/real">` was read as an in-page link.
+        val result = sanitizeHtml("""<a data-href="#fn1" href="/real">x</a><p id="fn1">n</p>""")
+        assertEquals("""<a href="/real" rel="noopener noreferrer" target="_blank">x</a><p>n</p>""", result)
+        // And the other way round: only data-href, no href at all.
+        assertEquals("<a>x</a>", sanitizeHtml("""<a data-href="https://example.com/">x</a>"""))
+    }
+
+    @Test
+    fun review_tableAndCenterTargetsKeepTheirId() {
+        val table = sanitizeHtml("""<a href="#t1">see</a><table id="t1"><tr><td>a</td></tr></table>""")
+        assertTrue(table.contains("""<table id="${ANCHOR_ID_PREFIX}t1">"""), table)
+        val center = sanitizeHtml("""<a href="#c1">see</a><center id="c1">mid</center>""")
+        assertTrue(center.contains("""id="${ANCHOR_ID_PREFIX}c1""""), center)
+    }
+
+    @Test
+    fun review_everyLiveInPageLinkHasATargetEvenInsidePre() {
+        val html = """<a href="#t1">1</a><a href="#d1">2</a><a href="#c1">3</a>""" +
+            """<table id="t1"><tr><td>a</td></tr></table><pre><div id="d1">x</div></pre><center id="c1">m</center>"""
+        val body = dom(html)
+        val links = body.querySelectorAll("a[href^='#']")
+        assertEquals(3, links.length)
+        for (i in 0 until links.length) {
+            val id = (links.item(i) as org.w3c.dom.Element).getAttribute("href")!!.removePrefix("#")
+            assertTrue(body.querySelector("[id=\"$id\"]") != null, "no element with id $id")
+        }
+    }
 }

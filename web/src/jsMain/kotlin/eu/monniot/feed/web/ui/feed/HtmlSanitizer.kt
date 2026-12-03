@@ -190,13 +190,14 @@ private fun rewriteTags(html: String, ctx: SanitizeContext): String {
             // A dropped tag that an in-page link points at (`<span id="fn1">`) leaves an empty
             // anchor behind, so the link still has somewhere to scroll to (AR-09).
             tag !in ALLOWED_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
-            preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else ""
+            // Tags flattened inside code still leave an anchor behind when they are a link target.
+            preDepth > 0 && (tag in BLOCK_CONTAINER_TAGS || tag == "tr") -> if (closing) "\n" else anchorMarker(attrs, ctx)
             // A table inside code keeps its cells apart: a tab after each cell.
-            preDepth > 0 && (tag == "td" || tag == "th") -> if (closing) "\t" else ""
-            preDepth > 0 && tag in TABLE_TAGS -> ""
+            preDepth > 0 && (tag == "td" || tag == "th") -> if (closing) "\t" else anchorMarker(attrs, ctx)
+            preDepth > 0 && tag in TABLE_TAGS -> if (closing) "" else anchorMarker(attrs, ctx)
             // <center> is deprecated markup for a centred block: keep the effect, drop the tag.
-            tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\">"
-            tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table>"
+            tag == "center" -> if (closing) "</div>" else "<div style=\"text-align:center\"${idAttr(tag, attrs, ctx)}>"
+            tag == "table" -> if (closing) "</table></div>" else "<div data-table-scroll><table${idAttr(tag, attrs, ctx)}>"
             closing -> "</$tag>"
             else -> {
                 val cleanedAttrs = buildAllowedAttributes(tag, attrs, ctx)
@@ -212,7 +213,8 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
 
     when (tag) {
         "a" -> {
-            val href = extractAttr(rawAttrs, "href")
+            // Exact attribute name: `data-href="#x"` must not be taken for the link's href.
+            val href = parseAttributes(rawAttrs).firstOrNull { it.first == "href" }?.second?.takeIf { it.isNotBlank() }
             val fragment = href?.let { inPageFragment(it) }
             if (fragment != null) {
                 // In-page link (AR-09): scrolled to inside the reader, never navigated to, so no
@@ -461,6 +463,10 @@ private fun anchorIdFor(tag: String, rawAttrs: String, ctx: SanitizeContext): St
     }
     return null
 }
+
+/** ` id="…"` (with the leading space) when the element is an in-page link target, else empty. */
+private fun idAttr(tag: String, rawAttrs: String, ctx: SanitizeContext): String =
+    anchorIdFor(tag, rawAttrs, ctx)?.let { " id=\"$ANCHOR_ID_PREFIX$it\"" } ?: ""
 
 /** An empty `<a id>` standing in for a dropped element that is an in-page link target. */
 private fun anchorMarker(rawAttrs: String, ctx: SanitizeContext): String {
