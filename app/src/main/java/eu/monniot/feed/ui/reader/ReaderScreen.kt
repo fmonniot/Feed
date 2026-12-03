@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.graphics.Color
@@ -101,6 +103,24 @@ sealed class ContentSegment {
     data class Image(val src: String, val alt: String) : ContentSegment()
 }
 
+/** An open `<ul>`/`<ol>` while walking the DOM (AR-03). */
+private class ListCtx(
+    val ordered: Boolean,
+    /** Number the next `<li>` gets (ordered lists only). */
+    var counter: Int,
+    val countDown: Boolean,
+    /** Hanging indent in em: how far wrapped lines sit right of the marker's left edge. */
+    val hangEm: Float,
+    /** 1-based nesting depth of this list. */
+    val depth: Int,
+)
+
+/** An open `<li>`: whether its marker has been written decides first-line vs continuation indent. */
+private class ItemCtx(val list: ListCtx, var markerWritten: Boolean = false)
+
+/** Paragraph (indent) frame open on the builder; `start` is measured on the current builder. */
+private class ParaFrame(val firstEm: Float, val restEm: Float, val serial: Int, val start: Int)
+
 /**
  * A span (style or link) currently open on the text builder while walking the
  * DOM. When an inline `<img>` forces a mid-walk flush, the accumulating
@@ -126,6 +146,14 @@ private sealed class OpenSpan {
  * font-size preference. (`<h2>`/`<h3>` still use fixed `sp` values: AR-29.)
  */
 private val H1_FONT_SIZE = 1.35.em
+
+// List layout, in em so it follows the user's font-size preference (AR-03).
+private const val LIST_BASE_INDENT_EM = 0.5f
+private const val LIST_LEVEL_INDENT_EM = 1.5f
+private const val LIST_BULLET_HANG_EM = 0.9f
+private const val LIST_NUMBER_HANG_EM = 0.65f
+private const val LIST_NUMBER_HANG_EM_PER_DIGIT = 0.5f
+private val BULLETS = listOf("•", "◦", "▪")
 
 /**
  * Block containers that start and end on their own line (like a browser's
@@ -205,32 +233,89 @@ fun htmlToContentSegments(
     var pendingNl = 0
     var tailNl = 0
 
+    // Paragraph-level styling (list hanging indents). Compose lays a ParagraphStyle
+    // range out as its own paragraph: a line break is implicit at its boundaries and
+    // a '\n' next to the boundary renders as an extra blank line. So the lazy break
+    // logic below counts a boundary as one of the newlines it owes (see beforeContent).
+    val listStack = ArrayDeque<ListCtx>()
+    val itemStack = ArrayDeque<ItemCtx>()
+    var paraSerial = 0
+    var frame: ParaFrame? = null
+    var lastStyled = false
+
+    /** True right after a list marker: the item's first block must continue the marker's line. */
+    var atItemStart = false
+
     /** Asks for at least [n] newlines between the previous and the next content. */
     fun ensureBreak(n: Int) {
         if (n > pendingNl) pendingNl = n
     }
 
-    fun materializeBreak() {
+    /** A block is starting: like [ensureBreak], except right after a list marker (`<li><p>a</p></li>`). */
+    fun startBlock(n: Int) {
+        if (!atItemStart) ensureBreak(n)
+    }
+
+    /** Indent (first line, other lines) in em for content written right now, or null for none. */
+    fun currentIndentEm(): Pair<Float, Float>? {
+        val item = itemStack.lastOrNull() ?: return null
+        val base = (item.list.depth - 1) * LIST_LEVEL_INDENT_EM + LIST_BASE_INDENT_EM
+        val rest = base + item.list.hangEm
+        return if (item.markerWritten) rest to rest else base to rest
+    }
+
+    fun closeFrame() {
+        val f = frame ?: return
+        frame = null
+        if (builder.length > f.start) {
+            builder.addStyle(
+                ParagraphStyle(textIndent = TextIndent(firstLine = f.firstEm.em, restLine = f.restEm.em)),
+                f.start,
+                builder.length,
+            )
+        }
+    }
+
+    /**
+     * Writes the block separation owed before the next content and (re)opens the
+     * paragraph frame that content belongs to.
+     */
+    fun beforeContent() {
+        val desired = currentIndentEm()
+        val current = frame
+        val sameFrame = current != null && desired != null && current.serial == paraSerial
+        if (!sameFrame) closeFrame()
         if (builder.length > 0) {
-            val need = pendingNl - tailNl
+            // A boundary between two paragraph ranges, or between a range and plain
+            // text, already breaks the line by itself: it stands for one owed newline,
+            // and between two ranges there is no way to ask for more.
+            val boundary = !sameFrame && (lastStyled || desired != null)
+            var need = pendingNl - tailNl - (if (boundary) 1 else 0)
+            if (boundary && lastStyled && desired != null) need = 0
             if (need > 0) {
                 builder.append("\n".repeat(need))
                 tailNl += need
             }
         }
         pendingNl = 0
+        if (!sameFrame && desired != null) {
+            frame = ParaFrame(desired.first, desired.second, paraSerial, builder.length)
+        }
+        lastStyled = desired != null
     }
 
     /** Appends content text, first writing any block separation that is owed. */
-    fun appendText(text: String) {
+    fun appendText(text: String, isMarker: Boolean = false) {
         if (text.isEmpty()) return
-        materializeBreak()
+        beforeContent()
+        atItemStart = isMarker
         builder.append(text)
         val trailing = text.length - text.trimEnd('\n').length
         tailNl = if (trailing == text.length) tailNl + trailing else trailing
     }
 
     fun flushText() {
+        closeFrame()
         // Close every span still open on the current builder, recording a legacy
         // "URL" string annotation for the portion of each link accumulated so far
         // (start measured on *this* builder, so the range is never reversed).
@@ -257,6 +342,8 @@ fun htmlToContentSegments(
         builder = AnnotatedString.Builder()
         pendingNl = 0
         tailNl = 0
+        lastStyled = false
+        atItemStart = false
         for (span in openSpans) {
             when (span) {
                 is OpenSpan.Style -> builder.pushStyle(span.style)
@@ -304,7 +391,7 @@ fun htmlToContentSegments(
 
     /** A heading: its own paragraph, in [style]. */
     fun heading(style: SpanStyle, children: () -> Unit) {
-        ensureBreak(2)
+        startBlock(2)
         withStyleScope(style, children)
         ensureBreak(2)
     }
@@ -332,7 +419,7 @@ fun htmlToContentSegments(
                     emitImage(src = src, alt = node.attr("alt"))
                 }
                 "p" -> {
-                    ensureBreak(2)
+                    startBlock(2)
                     node.childNodes().forEach { appendNode(it) }
                     pendingNl += 2
                 }
@@ -370,7 +457,7 @@ fun htmlToContentSegments(
                     }
                 }
                 "pre" -> {
-                    ensureBreak(2)
+                    startBlock(2)
                     withStyleScope(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
                         // Preserve whitespace: use wholeText for text nodes inside <pre>
                         val inlineTags = setOf("code", "samp", "kbd", "span", "a", "strong", "em", "b", "i", "mark", "small", "sub", "sup")
@@ -398,18 +485,55 @@ fun htmlToContentSegments(
                     }
                 }
                 "blockquote" -> {
-                    ensureBreak(2)
+                    startBlock(2)
                     withStyleScope(SpanStyle(fontStyle = FontStyle.Italic)) {
                         node.childNodes().forEach { appendNode(it) }
                     }
                     ensureBreak(2)
                 }
                 "ul", "ol" -> {
+                    val depth = listStack.size + 1
+                    val ordered = tag == "ol"
+                    val itemCount = node.children().count { it.tagName().equals("li", ignoreCase = true) }
+                    val reversed = ordered && node.hasAttr("reversed")
+                    val startAttr = node.attr("start").trim().toIntOrNull()
+                    val first = when {
+                        !ordered -> 0
+                        reversed -> startAttr ?: itemCount
+                        else -> startAttr ?: 1
+                    }
+                    val widest = if (ordered) maxOf(first, if (reversed) first - itemCount + 1 else first + itemCount - 1) else 0
+                    val digits = widest.toString().length
+                    val hang = if (ordered) LIST_NUMBER_HANG_EM_PER_DIGIT * digits + LIST_NUMBER_HANG_EM else LIST_BULLET_HANG_EM
+                    val gap = if (depth == 1) 2 else 1
+                    ensureBreak(gap)
+                    paraSerial++
+                    listStack.addLast(ListCtx(ordered, first, reversed, hang, depth))
                     node.childNodes().forEach { appendNode(it) }
+                    listStack.removeLast()
+                    paraSerial++
+                    ensureBreak(gap)
                 }
                 "li" -> {
-                    appendText("• ")
+                    // A stray <li> outside any list is treated as a one-item bullet list.
+                    val list = listStack.lastOrNull() ?: ListCtx(false, 0, false, LIST_BULLET_HANG_EM, 1)
+                    node.attr("value").trim().toIntOrNull()?.let { if (list.ordered) list.counter = it }
+                    val marker = if (list.ordered) {
+                        val n = list.counter
+                        list.counter += if (list.countDown) -1 else 1
+                        "$n. "
+                    } else {
+                        BULLETS[(list.depth - 1).coerceAtMost(BULLETS.lastIndex)] + " "
+                    }
+                    val item = ItemCtx(list)
+                    ensureBreak(1)
+                    paraSerial++
+                    itemStack.addLast(item)
+                    appendText(marker, isMarker = true)
+                    item.markerWritten = true
                     node.childNodes().forEach { appendNode(it) }
+                    itemStack.removeLast()
+                    paraSerial++
                     ensureBreak(1)
                 }
                 else -> {
@@ -421,7 +545,7 @@ fun htmlToContentSegments(
                         in LINE_BLOCK_TAGS -> 1
                         else -> 0
                     }
-                    if (gap > 0) ensureBreak(gap)
+                    if (gap > 0) startBlock(gap)
                     node.childNodes().forEach { appendNode(it) }
                     if (gap > 0) ensureBreak(gap)
                 }

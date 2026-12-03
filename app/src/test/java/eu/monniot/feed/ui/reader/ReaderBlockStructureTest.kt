@@ -129,4 +129,106 @@ class ReaderBlockStructureTest {
         val text = firstText("<h4>Sub</h4>")
         assertEquals(true, text.spanStyles.none { it.item.fontSize.isSpecified })
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-03 — lists: numbering, nesting, hanging indent, <li><p>
+    // ---------------------------------------------------------------------------
+
+    /**
+     * Flat text with a `⏎` wherever a paragraph-style range starts or ends. Compose breaks the
+     * line at those boundaries by itself, so list items carry no `\n` of their own.
+     */
+    private fun structure(html: String): String =
+        segments(html).joinToString("|") { seg ->
+            when (seg) {
+                is ContentSegment.Text -> seg.annotatedString.withBoundaries()
+                else -> "<${seg::class.simpleName}>"
+            }
+        }
+
+    private fun androidx.compose.ui.text.AnnotatedString.withBoundaries(): String {
+        val cuts = paragraphStyles.flatMap { listOf(it.start, it.end) }
+            .filter { it in 1 until length }.toSortedSet()
+        val sb = StringBuilder(text)
+        cuts.reversed().forEach { sb.insert(it, "⏎") }
+        return sb.toString()
+    }
+
+    private fun paragraphIndents(html: String): List<Pair<Float, Float>> =
+        segments(html).filterIsInstance<ContentSegment.Text>().flatMap { seg ->
+            seg.annotatedString.paragraphStyles.map {
+                val ti = it.item.textIndent!!
+                ti.firstLine.value to ti.restLine.value
+            }
+        }
+
+    @Test
+    fun ar03_orderedListIsNumbered() {
+        // Was: "• one⏎• two"
+        assertEquals("1. one⏎2. two", structure("<ol><li>one</li><li>two</li></ol>"))
+    }
+
+    @Test
+    fun ar03_orderedListHonoursStart() {
+        assertEquals("5. a⏎6. b", structure("""<ol start="5"><li>a</li><li>b</li></ol>"""))
+    }
+
+    @Test
+    fun ar03_orderedListHonoursReversed() {
+        assertEquals("3. a⏎2. b⏎1. c", structure("<ol reversed><li>a</li><li>b</li><li>c</li></ol>"))
+    }
+
+    @Test
+    fun ar03_unorderedListKeepsBullets() {
+        assertEquals("• a⏎• b", structure("<ul><li>a</li><li>b</li></ul>"))
+    }
+
+    @Test
+    fun ar03_nestedListItemsAreNotGluedAndAreIndentedDeeper() {
+        // Was: "• a• b" with no indent
+        val html = "<ul><li>a<ul><li>b</li></ul></li></ul>"
+        assertEquals("• a⏎◦ b", structure(html))
+        val (outer, inner) = paragraphIndents(html)
+        assertEquals("nested item starts further right", true, inner.first > outer.first)
+    }
+
+    @Test
+    fun ar03_wrappedLinesHangUnderTheText() {
+        val (first, rest) = paragraphIndents("<ul><li>a long item</li></ul>").single()
+        assertEquals("continuation lines are indented past the marker", true, rest > first)
+    }
+
+    @Test
+    fun ar03_numberHangGrowsWithTheWidestNumber() {
+        val items = (1..10).joinToString("") { "<li>x</li>" }
+        val one = paragraphIndents("<ol><li>x</li></ol>").first()
+        val ten = paragraphIndents("<ol>$items</ol>").first()
+        assertEquals(true, (ten.second - ten.first) > (one.second - one.first))
+    }
+
+    @Test
+    fun ar03_itemWithParagraphDoesNotAddBlankLines() {
+        // Was: "• a⏎⏎⏎• b" (three newlines between items)
+        assertEquals(
+            "• a⏎• b",
+            structure("<ul><li><p>a</p></li><li><p>b</p></li></ul>"),
+        )
+    }
+
+    @Test
+    fun ar03_listIsSeparatedFromSurroundingParagraphs() {
+        assertEquals(
+            "intro\n⏎1. a⏎2. b⏎\nafter",
+            structure("<p>intro</p><ol><li>a</li><li>b</li></ol><p>after</p>"),
+        )
+    }
+
+    @Test
+    fun ar03_listStyleSurvivesAnImageInsideAnItem() {
+        val segs = segments("""<ul><li>before <img src="https://e.com/a.png"> after</li></ul>""")
+        assertEquals(3, segs.size)
+        val after = (segs[2] as ContentSegment.Text).annotatedString
+        val indent = after.paragraphStyles.single().item.textIndent!!
+        assertEquals("text after the image sits at the hanging position", indent.firstLine, indent.restLine)
+    }
 }

@@ -247,3 +247,7 @@
 [data-reader-body] h2 { font-size: 1.3em; }
 [data-reader-body] h3 { font-size: 1.15em; }
 [data-reader-body] :is(h4, h5, h6) { font-size: 1em; }
+
+/* Lists (AR-03): paragraphs inside items must not double the item spacing. */
+[data-reader-body] li > p { margin: 0.25em 0; }
+[data-reader-body] li > :is(ul, ol) { margin: 0.25em 0; }

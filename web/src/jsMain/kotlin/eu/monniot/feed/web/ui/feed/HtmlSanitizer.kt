@@ -153,6 +153,18 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String): String {
                 parts += "style=\"max-width:100%;height:auto\""
             }
         }
+        "ol" -> {
+            // Numbering attributes (AR-03): only values that cannot carry markup.
+            extractAttr(rawAttrs, "start")?.trim()?.toIntOrNull()?.let { parts += "start=\"$it\"" }
+            if (Regex("""(?:^|\s)reversed(?:\s|=|$)""", RegexOption.IGNORE_CASE).containsMatchIn(rawAttrs)) {
+                parts += "reversed"
+            }
+            extractAttr(rawAttrs, "type")?.trim()?.takeIf { it in setOf("1", "a", "A", "i", "I") }
+                ?.let { parts += "type=\"$it\"" }
+        }
+        "li" -> {
+            extractAttr(rawAttrs, "value")?.trim()?.toIntOrNull()?.let { parts += "value=\"$it\"" }
+        }
         // All other allowed tags: no attributes needed (p, strong, em, etc.)
     }
 

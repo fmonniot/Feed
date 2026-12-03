@@ -93,4 +93,35 @@ class ReaderPaneBlockStructureTest {
         assertEquals("H1", body.children.item(0)?.tagName)
         assertEquals("H4", body.children.item(1)?.tagName)
     }
+
+    // -------------------------------------------------------------------------
+    // AR-03 — lists
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar03_orderedListKeepsStartAndReversed() {
+        assertEquals("<ol start=\"5\"><li>a</li></ol>", sanitizeHtml("""<ol start="5" class="x"><li>a</li></ol>"""))
+        assertEquals("<ol reversed><li>a</li></ol>", sanitizeHtml("<ol reversed><li>a</li></ol>"))
+        assertEquals("<ol type=\"a\"><li>a</li></ol>", sanitizeHtml("""<ol type="a"><li>a</li></ol>"""))
+    }
+
+    @Test
+    fun ar03_listNumberingAttributesAreValidated() {
+        assertEquals("<ol><li>a</li></ol>", sanitizeHtml("""<ol start="javascript:1" type="x"><li>a</li></ol>"""))
+        assertEquals("<ol><li value=\"3\">a</li></ol>", sanitizeHtml("""<ol><li value="3" onclick="x()">a</li></ol>"""))
+    }
+
+    @Test
+    fun ar03_nestedAndLooseListsKeepTheirStructure() {
+        val input = "<ul><li>a<ul><li>b</li></ul></li><li><p>c</p></li></ul>"
+        assertEquals(input, sanitizeHtml(input))
+    }
+
+    @Test
+    fun ar03_browserNumbersOrderedListsFromStart() {
+        val body = dom("""<ol start="5"><li>a</li><li>b</li></ol>""")
+        val ol = body.firstElementChild as org.w3c.dom.HTMLOListElement
+        assertEquals(5, ol.start)
+        assertEquals(2, ol.children.length)
+    }
 }
