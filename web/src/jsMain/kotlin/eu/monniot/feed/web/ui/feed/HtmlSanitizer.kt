@@ -74,6 +74,8 @@ fun sanitizeHtml(html: String, baseUrl: String? = null): String {
 
     // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
     result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result), baseUrl = baseUrl))
+    result = BLANK_PARAGRAPH.replace(result, "")
+    result = BLANK_SPACER_DIV_RUN.replace(result, "<div><br></div>")
 
     if (embeds.isNotEmpty()) result = substituteEmbedRows(result, embeds, embedMarker)
 
@@ -481,6 +483,19 @@ private fun rewriteMathTag(tag: String, closing: Boolean, attrs: String, stack: 
 }
 
 /**
+ * `<p></p>`, `<p>&nbsp;</p>`, `<p><br></p>` (also with whitespace around): spacer paragraphs (AR-28). Paragraphs
+ * already have a margin between them, so a spacer only makes the gap bigger; it is dropped. Matched on the
+ * rewritten output, where a paragraph with an id (an anchor target) is `<p id=…>` and so never matches.
+ */
+private val BLANK_PARAGRAPH = Regex("<p>(?:\\s|&nbsp;|&#160;|&#[xX]0*[aA]0;|<br>)*</p>")
+
+/** A run of Blogger-style spacer divs (`<div><br></div>`) is one blank line. */
+private val BLANK_SPACER_DIV_RUN = Regex("(?:<div><br></div>\\s*){2,}")
+
+/** The most `<br>` in a row that are kept (a paragraph gap); the rest of a run is dropped (AR-28). */
+private const val MAX_BR_RUN = 2
+
+/**
  * Block containers kept as real elements so the browser lays them out as blocks
  * (AR-01). They carry no attributes. Inside `<pre>` they are *not* kept: a
  * Blogger-style `<pre><div>line</div></pre>` becomes plain lines (see [rewriteTags]).
@@ -527,7 +542,10 @@ private fun rewriteTags(html: String, ctx: SanitizeContext): String {
     val mathStack = ArrayDeque<MathFrame>()
     val out = StringBuilder()
     var last = 0
+    var brRun = 0
     for (match in scanTags(html, includeUnterminated = true)) {
+        // Text between tags ends a run of <br>; whitespace does not.
+        if (html.substring(last, match.range.first).isNotBlank()) brRun = 0
         out.append(html, last, match.range.first)
         last = match.range.last + 1
         // A tag the document ends inside of is dropped: browsers drop it too, and left as text a later
@@ -539,6 +557,14 @@ private fun rewriteTags(html: String, ctx: SanitizeContext): String {
 
         if (tag == "pre") {
             preDepth = if (closing) maxOf(0, preDepth - 1) else preDepth + 1
+        }
+
+        // Runs of <br> make one paragraph gap, not a hole (AR-28); code keeps every line break.
+        if (tag == "br" && !closing && preDepth == 0) {
+            brRun++
+            if (brRun > MAX_BR_RUN) continue
+        } else if (!(closing && tag == "br")) {
+            brRun = 0
         }
 
         out.append(

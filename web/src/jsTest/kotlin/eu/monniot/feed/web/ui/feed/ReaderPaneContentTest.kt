@@ -6,6 +6,7 @@ import org.w3c.dom.HTMLElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * Content-level regression tests for the web reader (spec/ARTICLE_RENDERING_CASES.md, category D:
@@ -55,5 +56,45 @@ class ReaderPaneContentTest {
     fun ar24_aDifferentFirstHeadingIsKept() {
         val body = render(article("<h1>Part one</h1><p>The body text</p>", title = "Why Cloud Matters"))
         assertEquals(1, body.querySelectorAll("h1").length)
+    }
+
+    // -------------------------------------------------------------------------
+    // AR-28 — empty paragraphs and <br> runs
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar28_spacerParagraphsAreDropped() {
+        // Metadata / Android Developers' Blog shapes.
+        assertEquals(
+            "<p>a</p><p>b</p>",
+            sanitizeHtml("<p>a</p><p></p><p>&nbsp;</p><p><br></p><p> </p><p>\u00A0<br/>&#160;</p><p>b</p>"),
+        )
+    }
+
+    @Test
+    fun ar28_aParagraphWithContentOrAnAnchorIdStays() {
+        assertEquals("<p>x</p>", sanitizeHtml("<p>x</p>"))
+        assertEquals("<p><img src=\"https://e.com/a.png\" alt=\"\" style=\"max-width:100%;height:auto\"></p>", sanitizeHtml("""<p><img src="https://e.com/a.png"></p>"""))
+        val withAnchor = sanitizeHtml("""<a href="#n1">1</a><p id="n1"></p>""")
+        assertTrue(withAnchor.contains("<p id=\"article-anchor-n1\"></p>"), withAnchor)
+    }
+
+    @Test
+    fun ar28_runsOfBrAreCappedAtAParagraphGap() {
+        // À la fortune du mot shape.
+        assertEquals("a<br><br>b", sanitizeHtml("a<br><br><br><br><br>b"))
+        assertEquals("a<br>b", sanitizeHtml("a<br>b"))
+        assertEquals(2, sanitizeHtml("a<br>\n<br> <br/>\n<br>b").split("<br>").size - 1)
+        // Text in between ends the run.
+        assertEquals("a<br><br>b<br><br>c", sanitizeHtml("a<br><br><br>b<br><br><br>c"))
+    }
+
+    @Test
+    fun ar28_codeKeepsEveryBrAndSpacerDivRunsCollapse() {
+        assertEquals("<pre>a<br><br><br><br>b</pre>", sanitizeHtml("<pre>a<br><br><br><br>b</pre>"))
+        assertEquals(
+            "<div>a</div><div><br></div><div>b</div>",
+            sanitizeHtml("<div>a</div><div><br/></div><div><br/></div><div><br/></div><div>b</div>"),
+        )
     }
 }

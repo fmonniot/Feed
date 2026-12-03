@@ -33,4 +33,56 @@ class ReaderContentTest {
             render(eu.monniot.feed.shared.util.plainTextBodyToHtml(text)),
         )
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-28 — empty paragraphs and <br> runs
+    // ---------------------------------------------------------------------------
+
+    @Test
+    fun ar28_brRunsBetweenParagraphsMakeOneGap() {
+        // Was: a + six blank lines + b.
+        assertEquals("a\n\nb", render("<p>a</p><br><br><br><br><p>b</p>"))
+    }
+
+    @Test
+    fun ar28_brRunsInsideTextAreCappedAtAParagraphGap() {
+        // À la fortune du mot shape.
+        assertEquals("a\n\nb", render("a<br><br><br><br>b"))
+        assertEquals("a\nb", render("a<br>b"))
+        assertEquals("a\n\nb", render("a<br><br>b"))
+        assertEquals("a\n\nb", render("a<br>\n<br>\n<br> <br>b"))
+    }
+
+    @Test
+    fun ar28_emptyNbspAndBrParagraphsCollapse() {
+        // Metadata / Android Developers' Blog shapes.
+        assertEquals("a\n\nb", render("<p>a</p><p>&nbsp;</p><p><br></p><p></p><p> </p><p>b</p>"))
+        assertEquals("a\n\nb", render("<p>a</p><p><br><br></p><p>&nbsp;&nbsp;</p><p>b</p>"))
+    }
+
+    @Test
+    fun ar28_bloggerSpacerDivsCollapse() {
+        assertEquals("a\n\nb", render("<div>a</div><div><br></div><div><br></div><div><br></div><div>b</div>"))
+    }
+
+    @Test
+    fun ar28_leadingBreaksAndLeadingNbspParagraphsAreDropped() {
+        assertEquals("a", render("<br><br><p>&nbsp;</p><p>a</p>"))
+    }
+
+    @Test
+    fun ar28_aBreakAfterAnImageDoesNotLeaveABlankLine() {
+        assertEquals("<Image>|a", render("""<img src="https://e.com/a.png"><br><br><p>a</p>"""))
+    }
+
+    @Test
+    fun ar28_codeKeepsEveryLineBreak() {
+        assertEquals("a\n\n\n\nb", render("<pre>a<br><br><br><br>b</pre>"))
+        assertEquals("a\n\n\nb", render("<pre>a\n\n\nb</pre>"))
+    }
+
+    @Test
+    fun ar28_aSpacerParagraphWithAnImageIsContent() {
+        assertEquals("a|<Image>|b", render("""<p>a</p><p><img src="https://e.com/a.png"></p><p>b</p>"""))
+    }
 }

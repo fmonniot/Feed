@@ -281,6 +281,9 @@ private fun isHiddenElement(el: Element): Boolean {
 
 private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
+/** True for text that is only whitespace and non-breaking spaces (`<p>&nbsp;</p>`). */
+private fun isBlankOrNbsp(text: String): Boolean = text.all { it.isWhitespace() || it == '\u00A0' }
+
 /** The only schemes a link may carry, as on the web client; anything else is shown as plain text. */
 private val ALLOWED_LINK_SCHEMES = setOf("http", "https", "mailto", "tel")
 
@@ -693,7 +696,8 @@ private fun convertHtml(
             node is TextNode -> {
                 // A whitespace-only node at a block boundary (the newline between
                 // two <div>s, say) is source formatting, not content.
-                if (node.isBlank && (builder.length == 0 || pendingNl > 0 || tailNl > 0)) return
+                // `<p>&nbsp;</p>` spacers are the same kind of formatting (AR-28).
+                if (isBlankOrNbsp(node.wholeText) && (builder.length == 0 || pendingNl > 0 || tailNl > 0)) return
                 appendText(node.wholeText)
             }
             node is Element -> when (val tag = node.tagName().lowercase()) {
@@ -784,7 +788,12 @@ private fun convertHtml(
                     node.childNodes().forEach { appendNode(it) }
                     ensureBreak(2)
                 }
-                "br" -> appendText("\n")
+                "br" -> {
+                    // Runs of <br> and `<p><br></p>` spacers make one paragraph gap, not a hole (AR-28): a
+                    // break is dropped where a gap is already owed or written, and at the start of a
+                    // segment (nothing to separate from).
+                    if (builder.length > 0 && pendingNl < 2 && tailNl < 2) appendText("\n")
+                }
                 "hr" -> {
                     flushText()
                     segments.add(ContentSegment.Divider)
