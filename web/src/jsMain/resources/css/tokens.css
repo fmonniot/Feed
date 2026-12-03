@@ -235,3 +235,15 @@
 [data-reader-body] :is(section, article, aside, header, footer, nav, main, details, dl) {
   margin: 1em 0;
 }
+
+/* Headings: a compact scale tied to the reader's font size (em), so <h1> does not
+   balloon to the browser default 2em and <h4>–<h6> stay distinguishable from body text (AR-02). */
+[data-reader-body] :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 1.2em 0 0.5em;
+}
+[data-reader-body] h1 { font-size: 1.5em; }
+[data-reader-body] h2 { font-size: 1.3em; }
+[data-reader-body] h3 { font-size: 1.15em; }
+[data-reader-body] :is(h4, h5, h6) { font-size: 1em; }

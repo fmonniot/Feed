@@ -41,8 +41,8 @@ Purpose: a reference list of real-world article shapes that the Android reader a
 
 | ID | Status | Notes |
 |---|---|---|
-| AR-01 | done | Android: lazy block separation in `htmlToContentSegments` (`ensureBreak`/`pendingNl`; `div`/`center`/`dt`/`dd`/`summary`/`address` = line break, `section`/`article`/`header`/`footer`/`nav`/`aside`/`main`/`figure`/`figcaption`/`details`/`dl` = paragraph gap; consecutive breaks collapse; blank source-formatting text nodes at block boundaries dropped; text segments no longer end in trailing newlines). Web: `rewriteTags` keeps those containers as attribute-less elements (still flattened to lines inside `<pre>`), margin rule for section-likes in tokens.css. Tests: `ReaderBlockStructureTest.ar01_*` (Android), `ReaderPaneBlockStructureTest.ar01_*` (web). Manual check needed: spacing look on web. |
-| AR-02 | todo | |
+| AR-01 | done 14481ca9 | Android: lazy block separation in `htmlToContentSegments` (`ensureBreak`/`pendingNl`; `div`/`center`/`dt`/`dd`/`summary`/`address` = line break, `section`/`article`/`header`/`footer`/`nav`/`aside`/`main`/`figure`/`figcaption`/`details`/`dl` = paragraph gap; consecutive breaks collapse; blank source-formatting text nodes at block boundaries dropped; text segments no longer end in trailing newlines). Web: `rewriteTags` keeps those containers as attribute-less elements (still flattened to lines inside `<pre>`), margin rule for section-likes in tokens.css. Tests: `ReaderBlockStructureTest.ar01_*` (Android), `ReaderPaneBlockStructureTest.ar01_*` (web). Manual check needed: spacing look on web. |
+| AR-02 | done | Android: `h1` (1.35em, semi-bold) and `h4`-`h6` (semi-bold at body size) now route through a shared `heading()` helper with paragraph breaks both sides; `h2`/`h3` keep fixed sp (AR-29, category D). Web: `h1`-`h6` allowed, heading scale (em-based) in tokens.css. Tests: `ReaderBlockStructureTest.ar02_*`, `ReaderPaneBlockStructureTest.ar02_*`. Manual check needed: heading sizes/margins on web. |
 | AR-03 | todo | |
 | AR-04 | todo | |
 | AR-05 | todo | |

@@ -65,6 +65,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.monniot.feed.shared.ArticleItem
@@ -121,6 +122,12 @@ private sealed class OpenSpan {
 }
 
 /**
+ * `<h1>` size, relative (`em`) to the reader's body font size so it follows the user's
+ * font-size preference. (`<h2>`/`<h3>` still use fixed `sp` values: AR-29.)
+ */
+private val H1_FONT_SIZE = 1.35.em
+
+/**
  * Block containers that start and end on their own line (like a browser's
  * `display: block` with no margin): `<div>first</div><div>second</div>` reads as
  * two lines, not `firstsecond` (AR-01).
@@ -140,7 +147,7 @@ private val PARAGRAPH_BLOCK_TAGS = setOf(
  * Converts an HTML string to an ordered list of [ContentSegment]s.
  *
  * Allowlist: `<p>`, `<a href>`, `<strong>`/`<b>`, `<em>`/`<i>`, `<blockquote>`,
- *            `<ul>`/`<ol>`/`<li>`, `<h2>`/`<h3>`, `<br>`, `<img src>`,
+ *            `<ul>`/`<ol>`/`<li>`, `<h1>`–`<h6>`, `<br>`, `<img src>`,
  *            `<pre>`, `<code>`, `<samp>`, `<kbd>`.
  * Stripped:  `<script>`, `<iframe>`, `<style>`, inline event handlers, `javascript:` URLs.
  *
@@ -295,6 +302,13 @@ fun htmlToContentSegments(
         builder.pop()
     }
 
+    /** A heading: its own paragraph, in [style]. */
+    fun heading(style: SpanStyle, children: () -> Unit) {
+        ensureBreak(2)
+        withStyleScope(style, children)
+        ensureBreak(2)
+    }
+
     fun appendNode(node: Node) {
         when {
             node is TextNode -> {
@@ -323,20 +337,12 @@ fun htmlToContentSegments(
                     pendingNl += 2
                 }
                 "br" -> appendText("\n")
-                "h2" -> {
-                    ensureBreak(2)
-                    withStyleScope(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)) {
-                        node.childNodes().forEach { appendNode(it) }
-                    }
-                    ensureBreak(2)
-                }
-                "h3" -> {
-                    ensureBreak(2)
-                    withStyleScope(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) {
-                        node.childNodes().forEach { appendNode(it) }
-                    }
-                    ensureBreak(2)
-                }
+                "h1" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = H1_FONT_SIZE)) { node.childNodes().forEach { appendNode(it) } }
+                "h2" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)) { node.childNodes().forEach { appendNode(it) } }
+                "h3" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { node.childNodes().forEach { appendNode(it) } }
+                // Minor headings (AR-02): semi-bold at body size, so they stay in step with the
+                // user's font-size preference instead of shrinking below the text they introduce.
+                "h4", "h5", "h6" -> heading(SpanStyle(fontWeight = FontWeight.SemiBold)) { node.childNodes().forEach { appendNode(it) } }
                 "strong", "b" -> {
                     withStyleScope(SpanStyle(fontWeight = FontWeight.Bold)) {
                         node.childNodes().forEach { appendNode(it) }

@@ -4,7 +4,7 @@ package eu.monniot.feed.web.ui.feed
  * Minimal HTML allowlist sanitizer for article body content.
  *
  * Allowed tags: <p>, <a href>, <strong>, <em>, <blockquote>,
- *               <ul>, <ol>, <li>, <img src alt>, <h2>, <h3>,
+ *               <ul>, <ol>, <li>, <img src alt>, <h1>–<h6>,
  *               <br>, <pre>, <code>, <samp>, <kbd>,
  *               block containers (<div>, <section>, <figure>, … see [BLOCK_CONTAINER_TAGS])
  *
@@ -92,7 +92,8 @@ private val BLOCK_CONTAINER_TAGS = setOf(
 
 /** Set of allowed tag names (lowercase) */
 private val ALLOWED_TAGS = setOf(
-    "p", "a", "strong", "em", "blockquote", "ul", "ol", "li", "img", "h2", "h3",
+    "p", "a", "strong", "em", "blockquote", "ul", "ol", "li", "img",
+    "h1", "h2", "h3", "h4", "h5", "h6",
     "br", "pre", "code", "samp", "kbd",
 ) + BLOCK_CONTAINER_TAGS
 

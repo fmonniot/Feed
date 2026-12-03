@@ -69,4 +69,28 @@ class ReaderPaneBlockStructureTest {
         val result = sanitizeHtml("<pre><div>code</div></pre><div>prose</div>")
         assertTrue(result.endsWith("<div>prose</div>"), "div after </pre> is a normal block: $result")
     }
+
+    // -------------------------------------------------------------------------
+    // AR-02 — headings h1 and h4–h6
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ar02_allHeadingLevelsAreKept() {
+        for (level in 1..6) {
+            val input = "<h$level>Heading</h$level><p>Body</p>"
+            assertEquals(input, sanitizeHtml(input), "h$level must survive")
+        }
+    }
+
+    @Test
+    fun ar02_headingAttributesAreStripped() {
+        assertEquals("<h1>Title</h1>", sanitizeHtml("""<h1 id="x" class="y" onclick="z()">Title</h1>"""))
+    }
+
+    @Test
+    fun ar02_headingsParseAsHeadingElements() {
+        val body = dom("<h1>Talk title</h1><h4>Sub</h4>")
+        assertEquals("H1", body.children.item(0)?.tagName)
+        assertEquals("H4", body.children.item(1)?.tagName)
+    }
 }

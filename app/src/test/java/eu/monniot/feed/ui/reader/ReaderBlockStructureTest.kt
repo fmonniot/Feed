@@ -1,6 +1,7 @@
 package eu.monniot.feed.ui.reader
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.isSpecified
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -81,5 +82,51 @@ class ReaderBlockStructureTest {
     @Test
     fun ar01_paragraphsKeepTheirGap() {
         assertEquals("a\n\nb", render("<p>a</p><p>b</p>"))
+    }
+
+    // ---------------------------------------------------------------------------
+    // AR-02 — headings h1 and h4–h6
+    // ---------------------------------------------------------------------------
+
+    private fun firstText(html: String): androidx.compose.ui.text.AnnotatedString =
+        segments(html).filterIsInstance<ContentSegment.Text>().first().annotatedString
+
+    @Test
+    fun ar02_h4IsNotGluedToTheNextParagraph() {
+        // Was: "HeadingBody text"
+        assertEquals("Heading\n\nBody text", render("<h4>Heading</h4><p>Body text</p>"))
+    }
+
+    @Test
+    fun ar02_h1IsNotGluedToTheNextParagraph() {
+        assertEquals("Title\n\nBody text", render("<h1>Title</h1><p>Body text</p>"))
+    }
+
+    @Test
+    fun ar02_everyHeadingLevelIsBoldAndBreaksFromItsNeighbours() {
+        for (level in 1..6) {
+            val text = firstText("<p>before</p><h$level>Head $level</h$level><p>after</p>")
+            assertEquals("before\n\nHead $level\n\nafter", text.text)
+            val start = text.text.indexOf("Head")
+            val bold = text.spanStyles.any {
+                it.item.fontWeight != null && it.item.fontWeight!!.weight >= 600 &&
+                    it.start <= start && it.end >= start + "Head $level".length
+            }
+            assertEquals("h$level must be at least semi-bold", true, bold)
+        }
+    }
+
+    @Test
+    fun ar02_h1SizeIsRelativeToBodySizeNotFixedSp() {
+        val text = firstText("<h1>Title</h1>")
+        val size = text.spanStyles.mapNotNull { it.item.fontSize.takeIf { s -> s.isSpecified } }.single()
+        assertEquals("h1 size must be in em (follows the font-size preference)", true, size.isEm)
+        assertEquals(true, size.value > 1f)
+    }
+
+    @Test
+    fun ar02_minorHeadingsKeepBodySize() {
+        val text = firstText("<h4>Sub</h4>")
+        assertEquals(true, text.spanStyles.none { it.item.fontSize.isSpecified })
     }
 }
