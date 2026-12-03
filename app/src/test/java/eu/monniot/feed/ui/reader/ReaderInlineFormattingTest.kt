@@ -206,4 +206,69 @@ class ReaderInlineFormattingTest {
         val s = single("""<p><a href="https://example.com/x#frag">x</a></p>""")
         assertEquals(listOf("https://example.com/x#frag"), links(s))
     }
+
+    // ---------------------------------------------------------------------------
+    // AR-10 — relative links are resolved against the article URL
+    // ---------------------------------------------------------------------------
+
+    private val articleUrl = "https://blog.example.com/2023/05/post/"
+
+    private fun hrefs(html: String, baseUri: String = articleUrl) = links(single2(html, baseUri))
+
+    private fun single2(html: String, baseUri: String): AnnotatedString = texts(html, baseUri).single().annotatedString
+
+    @Test
+    fun ar10_rootRelativeLinkGetsTheArticleOrigin() {
+        // William Durand / Let's Encrypt shape. Was passed through as "/about".
+        assertEquals(listOf("https://blog.example.com/about"), hrefs("""<p><a href="/about">a</a></p>"""))
+    }
+
+    @Test
+    fun ar10_pathRelativeAndDotDotAndQueryLinks() {
+        assertEquals(
+            listOf(
+                "https://blog.example.com/2023/05/post/next",
+                "https://blog.example.com/2023/05/other",
+                "https://blog.example.com/2023/05/post/?page=2",
+            ),
+            hrefs("""<p><a href="next">a</a> <a href="../other">b</a> <a href="?page=2">c</a></p>"""),
+        )
+    }
+
+    @Test
+    fun ar10_absoluteAndProtocolRelativeLinksWork() {
+        assertEquals(
+            listOf("https://other.example.org/x?a=1", "https://cdn.example.org/x"),
+            hrefs("""<p><a href="https://other.example.org/x?a=1">a</a> <a href="//cdn.example.org/x">b</a></p>"""),
+        )
+        // Without a base, protocol-relative stays as written (the system decides).
+        assertEquals(listOf("//cdn.example.org/x"), hrefs("""<p><a href="//cdn.example.org/x">b</a></p>""", baseUri = ""))
+    }
+
+    @Test
+    fun ar10_withoutABaseRelativeLinksStayAsWritten() {
+        assertEquals(listOf("/about"), hrefs("""<p><a href="/about">a</a></p>""", baseUri = ""))
+    }
+
+    @Test
+    fun ar10_linksInATableCellAreResolvedToo() {
+        val table = segments(
+            """<table><tr><td><a href="/a">x</a></td><td>y</td></tr></table>""", articleUrl,
+        ).filterIsInstance<ContentSegment.Table>().single()
+        assertEquals(listOf("https://blog.example.com/a"), links(table.rows.single().first().text))
+    }
+
+    @Test
+    fun ar10_unsafeSchemesAreNotLinks() {
+        for (bad in listOf("javascript:alert(1)", " JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x")) {
+            val s = single("""<p><a href="$bad">a</a></p>""")
+            assertTrue("href $bad must not become a link: ${links(s)}", links(s).isEmpty())
+        }
+    }
+
+    @Test
+    fun ar10_badSourceUrlsDoNotCrash() {
+        // Rust Blog 1437 shape: a typo'd scheme is a (broken) relative link, not an exception.
+        assertEquals(1, hrefs("""<p><a href="ttps://github.com/x">a</a></p>""").size)
+    }
 }

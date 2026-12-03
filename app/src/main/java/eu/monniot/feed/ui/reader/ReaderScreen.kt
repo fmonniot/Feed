@@ -217,6 +217,29 @@ private val PARAGRAPH_BLOCK_TAGS = setOf(
     "figure", "figcaption", "details", "dl",
 )
 
+private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+/**
+ * True for the schemes a link must never carry (`javascript:`, `data:`, `vbscript:`), however it is
+ * cased or padded with whitespace / control characters (browsers ignore those, and so would we not).
+ */
+private fun isUnsafeScheme(href: String): Boolean {
+    val normalized = href.filter { it.code > 0x20 && it.code != 0x7F }.lowercase()
+    return normalized.startsWith("javascript:") || normalized.startsWith("data:") || normalized.startsWith("vbscript:")
+}
+
+/**
+ * The URL a link goes to. `#fragment` links and links that already carry a scheme (`https:`,
+ * `mailto:`, `tel:`) are returned as written; anything else (`/path`, `path`, `../x`, `?q`, `//host/x`)
+ * is resolved against the article's URL with jsoup's `absUrl`, and left as written when there is no
+ * base to resolve against (AR-10).
+ */
+private fun resolveHref(a: Element, href: String): String {
+    val trimmed = href.trim()
+    if (trimmed.startsWith("#") || URL_SCHEME.containsMatchIn(trimmed)) return href
+    return a.absUrl("href").ifBlank { href }
+}
+
 /** Direct rows of a table (not those of tables nested in its cells). */
 private fun directRows(table: Element): List<Element> =
     table.select("> tr, > thead > tr, > tbody > tr, > tfoot > tr")
@@ -666,17 +689,19 @@ private fun convertHtml(
                 }
                 "a" -> {
                     val href = node.attr("href").takeIf {
-                        it.isNotBlank() && !it.startsWith("javascript:")
+                        it.isNotBlank() && !isUnsafeScheme(it)
                     }?.takeIf {
                         // An in-page link (`#fn1`) is only a link when its target is in the article
                         // (AR-09); otherwise tapping it would go nowhere, so it stays plain text.
                         !it.startsWith("#") || it.substring(1).trim() in anchorTargets
                     }
                     if (href != null) {
+                        // Relative links resolve against the article's URL, like images (AR-10).
+                        val resolved = resolveHref(node, href)
                         // Modern link annotation — Text handles the click internally.
                         // The scope tracks the link so it survives a mid-scope image
                         // flush (a linked image `<a><img></a>` is a common RSS pattern).
-                        withLinkScope(href) {
+                        withLinkScope(resolved) {
                             node.childNodes().forEach { appendNode(it) }
                         }
                     } else {

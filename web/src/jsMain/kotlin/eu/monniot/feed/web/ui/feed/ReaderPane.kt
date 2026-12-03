@@ -266,7 +266,7 @@ internal fun TagConsumer<HTMLElement>.renderArticleView(
                 append("text-wrap: pretty;")
             }
             // Inject sanitized HTML
-            val sanitized = sanitizeHtml(article.description)
+            val sanitized = sanitizeHtml(article.description, baseUrl = article.url)
             unsafe {
                 +sanitized
             }

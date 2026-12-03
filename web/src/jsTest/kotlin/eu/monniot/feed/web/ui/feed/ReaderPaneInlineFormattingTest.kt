@@ -165,4 +165,81 @@ class ReaderPaneInlineFormattingTest {
             document.body!!.removeChild(scroller)
         }
     }
+
+    // -------------------------------------------------------------------------
+    // AR-10 — relative links are resolved against the article URL
+    // -------------------------------------------------------------------------
+
+    private val articleUrl = "https://blog.example.com/2023/05/post/"
+
+    private fun hrefOf(html: String, base: String? = articleUrl): String? {
+        val el = document.createElement("div") as HTMLElement
+        el.innerHTML = sanitizeHtml(html, base)
+        return el.querySelector("a")?.getAttribute("href")
+    }
+
+    @Test
+    fun ar10_rootRelativeLinkGetsTheArticleOrigin() {
+        // William Durand / Let's Encrypt shape: href="/path". Was resolved against the app's origin.
+        assertEquals("https://blog.example.com/about", hrefOf("""<a href="/about">a</a>"""))
+    }
+
+    @Test
+    fun ar10_pathRelativeAndDotDotLinksResolveAgainstTheArticlePath() {
+        assertEquals("https://blog.example.com/2023/05/post/next", hrefOf("""<a href="next">a</a>"""))
+        assertEquals("https://blog.example.com/2023/05/other", hrefOf("""<a href="../other">a</a>"""))
+        assertEquals("https://blog.example.com/2023/05/post/?page=2", hrefOf("""<a href="?page=2">a</a>"""))
+    }
+
+    @Test
+    fun ar10_absoluteAndProtocolRelativeLinksAreUntouched() {
+        assertEquals("https://other.example.org/x?a=1", hrefOf("""<a href="https://other.example.org/x?a=1">a</a>"""))
+        assertEquals("//cdn.example.org/x", hrefOf("""<a href="//cdn.example.org/x">a</a>"""))
+    }
+
+    @Test
+    fun ar10_withoutABaseRelativeLinksStayAsTheyAre() {
+        assertEquals("/about", hrefOf("""<a href="/about">a</a>""", base = null))
+        assertEquals("/about", hrefOf("""<a href="/about">a</a>""", base = ""))
+        assertEquals("/about", hrefOf("""<a href="/about">a</a>""", base = "not a url"))
+    }
+
+    @Test
+    fun ar10_aBaseThatIsNotWebDoesNotTurnLinksIntoOtherSchemes() {
+        assertEquals("/about", hrefOf("""<a href="/about">a</a>""", base = "ftp://example.com/x/"))
+    }
+
+    @Test
+    fun ar10_unsafeSchemesAreStillStrippedWithABase() {
+        for (bad in listOf("javascript:alert(1)", " JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x")) {
+            assertEquals(null, hrefOf("""<a href="$bad">a</a>"""), "href $bad must be dropped")
+        }
+    }
+
+    @Test
+    fun ar10_inPageLinksAreNotResolved() {
+        // `#fn1` must stay an in-reader scroll, not become https://blog.example.com/…/post/#fn1 in a new tab.
+        val result = sanitizeHtml("""<a href="#fn1">1</a><p id="fn1">n</p>""", articleUrl)
+        assertTrue(result.contains("""href="#${ANCHOR_ID_PREFIX}fn1""""), result)
+        assertFalse(result.contains("blog.example.com"), result)
+    }
+
+    @Test
+    fun ar10_resolvedUrlsAreEscapedInTheAttribute() {
+        val result = sanitizeHtml("""<a href='/x"onmouseover="alert(1)'>a</a>""", articleUrl)
+        assertFalse(result.contains("onmouseover=\"alert"), result)
+    }
+
+    @Test
+    fun ar10_theReaderResolvesLinksAgainstTheArticleUrl() {
+        val article = eu.monniot.feed.shared.ArticleItem(
+            id = "a", title = "T", description = """<p><a href="/about">about</a></p>""", pubDate = "1h",
+            source = "Feed", url = "https://blog.example.com/2023/post/", feedTitle = "F", feedId = 1,
+            feedHue = 0, isRead = false, minutesToRead = 1, excerpt = "e",
+        )
+        val host = document.createElement("div") as HTMLElement
+        eu.monniot.feed.web.ui.dom.render(host) { renderArticleView(article, fontSize = 18) }
+        val link = host.querySelector("[data-reader-body] a")
+        assertEquals("https://blog.example.com/about", link?.getAttribute("href"))
+    }
 }

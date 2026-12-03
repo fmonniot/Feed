@@ -17,6 +17,7 @@ package eu.monniot.feed.web.ui.feed
  *  - <a href>: permits http:, https:, protocol-relative (//), and relative
  *    URLs (no scheme). Everything else — including javascript:, data:,
  *    vbscript:, etc. — is rejected and the href dropped entirely.
+ *    Relative URLs are resolved against `baseUrl` (the article's URL) when given.
  *  - <img src>: permits http:, https:, protocol-relative (//), relative URLs
  *    (no scheme), and data:image/ (embedded images). Everything else is
  *    rejected and the src dropped.
@@ -29,7 +30,7 @@ package eu.monniot.feed.web.ui.feed
  * All other tags are stripped (their text content is preserved where
  * applicable — block-level unknowns are replaced with their inner text).
  */
-fun sanitizeHtml(html: String): String {
+fun sanitizeHtml(html: String, baseUrl: String? = null): String {
     if (html.isBlank()) return ""
 
     // Step 1: Strip dangerous whole-element tags (script/style/iframe) with their content.
@@ -43,7 +44,7 @@ fun sanitizeHtml(html: String): String {
     result = stripTagWithContent(result, "iframe")
 
     // Step 2: Re-emit allowed tags with safe attributes only; drop all other tags
-    result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result)))
+    result = rewriteTags(result, SanitizeContext(anchorTargets = collectAnchorTargets(result), baseUrl = baseUrl))
 
     return result
 }
@@ -212,7 +213,7 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
                 // target/rel. Links whose target does not exist are left as plain text.
                 if (fragment in ctx.anchorTargets) parts += "href=\"#$ANCHOR_ID_PREFIX$fragment\""
             } else if (href != null && isAllowedHref(href)) {
-                parts += "href=\"${escapeAttr(href)}\""
+                parts += "href=\"${escapeAttr(resolveRelativeHref(href, ctx.baseUrl))}\""
                 parts += "rel=\"noopener noreferrer\""
                 parts += "target=\"_blank\""
             }
@@ -264,10 +265,33 @@ private fun buildAllowedAttributes(tag: String, rawAttrs: String, ctx: SanitizeC
     return parts.joinToString(" ")
 }
 
+/**
+ * Resolves a relative link (`/about`, `next`, `../x`, `?page=2`) against the article's URL
+ * [baseUrl], so it does not resolve against the app's own origin (AR-10). Absolute and
+ * protocol-relative URLs are returned untouched, as is everything when [baseUrl] is missing or is
+ * not an http(s) URL.
+ */
+private fun resolveRelativeHref(raw: String, baseUrl: String?): String {
+    if (baseUrl.isNullOrBlank()) return raw
+    val url = normalizeUrlForCheck(raw)
+    if (url.startsWith("//") || hasScheme(url.lowercase())) return raw
+    val base = baseUrl.trim()
+    if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) return raw
+    val resolved = resolveUrl(url, base) ?: return raw
+    // Never let resolution produce anything but a web URL.
+    return if (resolved.startsWith("http://") || resolved.startsWith("https://")) resolved else raw
+}
+
+/** `new URL(url, base).href`, or null when the browser cannot parse the pair. */
+private fun resolveUrl(url: String, base: String): String? =
+    js("(function () { try { return new URL(url, base).href; } catch (e) { return null; } })()") as String?
+
 /** Per-document state shared by the tag rewriting pass. */
 private class SanitizeContext(
     /** Ids that exist in the document *and* are linked to by an in-page `href="#…"` (AR-09). */
     val anchorTargets: Set<String>,
+    /** The article's URL, which relative links are resolved against (AR-10); null leaves them as they are. */
+    val baseUrl: String?,
 )
 
 /**
