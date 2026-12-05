@@ -60,6 +60,26 @@ class ScrollbarEstimatorTest {
     }
 
     @Test
+    fun oldSizesAreForgottenOnceTheWindowFills() {
+        // e.g. the user switches density: rows go from 100px to 300px. After a window's worth of
+        // new measurements the stale 100px rows must no longer drag the average.
+        val e = ScrollbarEstimator(windowSize = 10)
+        repeat(10) { e.record(it, 100) }
+        repeat(10) { e.record(100 + it, 300) }
+        // avg must be 300: content = 300 * 10 = 3000, viewport 1500 → size 0.5
+        assertEquals(0.5f, e.geometry(10, 0, 0, 1500, 0, true)!!.sizeFraction, 1e-6f)
+    }
+
+    @Test
+    fun reRecordingAnIndexDoesNotGrowTheWindow() {
+        val e = ScrollbarEstimator(windowSize = 3)
+        repeat(50) { e.record(0, 100) }
+        e.record(1, 100); e.record(2, 100)
+        // index 0 is still there (re-recording refreshed it rather than leaking entries): avg 100.
+        assertEquals(0.5f, e.geometry(20, 0, 0, 1000, 0, true)!!.sizeFraction, 1e-6f)
+    }
+
+    @Test
     fun pinnedToEndWhenCannotScrollForward() {
         val e = estimatorWithUniformRows(10, 100)
         val g = e.geometry(100, firstIndex = 80, firstScrolledPx = 0, viewportPx = 1000,

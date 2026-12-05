@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,19 +54,28 @@ internal data class ThumbGeometry(val sizeFraction: Float, val positionFraction:
  *  1. The scroll position is measured in pixels, including how far the first visible
  *     row is scrolled off the top, so the thumb moves every frame. An index-only
  *     position only changes when a whole row enters or leaves the viewport.
- *  2. The average row height is taken over **every row measured so far**, not just the
- *     rows currently on screen. A visible-rows average changes whenever the visible
+ *  2. The average row height is taken over **a window of recently measured rows** (up to 200),
+ *     not just the rows currently on screen. A visible-rows average changes whenever the visible
  *     set changes, which makes the thumb jitter; a cumulative one converges and then
  *     barely moves.
  */
-internal class ScrollbarEstimator {
-    private val measured = HashMap<Int, Int>()
+internal class ScrollbarEstimator(private val windowSize: Int = DEFAULT_WINDOW) {
+    // Insertion-ordered: re-recording an index moves it to the end, and the oldest entry is
+    // evicted past [windowSize]. The window is large enough that the average barely moves as rows
+    // scroll by, but it forgets stale sizes after a density change, a feed switch, or removals.
+    private val measured = LinkedHashMap<Int, Int>()
     private var measuredSum = 0L
 
     /** Records the pixel [size] of the row at [index]. Re-recording an index replaces it. */
     fun record(index: Int, size: Int) {
-        val previous = measured.put(index, size)
-        measuredSum += size - (previous ?: 0)
+        measured.remove(index)?.let { measuredSum -= it }
+        measured[index] = size
+        measuredSum += size
+        if (measured.size > windowSize) {
+            val eldest = measured.entries.iterator().next()
+            measuredSum -= eldest.value
+            measured.remove(eldest.key)
+        }
     }
 
     /**
@@ -100,6 +110,10 @@ internal class ScrollbarEstimator {
             positionFraction = position,
         )
     }
+
+    private companion object {
+        const val DEFAULT_WINDOW = 200
+    }
 }
 
 /**
@@ -125,11 +139,11 @@ internal fun scrollStateThumbGeometry(value: Int, maxValue: Int, viewportPx: Int
 }
 
 /**
- * Fade-in / fade-out alpha for a scrollbar: 1 while [isScrolling] and for [fadeOutDelayMs]
+ * Fade-in / fade-out alpha for a scrollbar (as a [State], see the note on the return value): 1 while [isScrolling] and for [fadeOutDelayMs]
  * after it stops, then fading to 0. Shared by every scrollbar modifier in this file.
  */
 @Composable
-private fun rememberScrollbarAlpha(isScrolling: Boolean, fadeOutDelayMs: Long): Float {
+private fun rememberScrollbarAlpha(isScrolling: Boolean, fadeOutDelayMs: Long): State<Float> {
     // The "visible" flag stays true while scrolling and for a delay after
     var indicatorVisible by remember { mutableStateOf(false) }
 
@@ -142,12 +156,14 @@ private fun rememberScrollbarAlpha(isScrolling: Boolean, fadeOutDelayMs: Long): 
         }
     }
 
-    val alpha by animateFloatAsState(
+    // Returned as State, not Float: callers must read it inside drawWithContent so a fade frame
+    // only invalidates draw. Reading it during composition would recompose the whole host
+    // (the reader body!) on every frame of the fade.
+    return animateFloatAsState(
         targetValue = if (indicatorVisible) 1f else 0f,
         animationSpec = tween(durationMillis = if (indicatorVisible) 150 else 500),
         label = "scrollbar-alpha",
     )
-    return alpha
 }
 
 /** Draws the thumb described by [geometry] on the right edge of this scope's track. */
@@ -211,18 +227,19 @@ fun Modifier.lazyColumnScrollbar(
             drawContent()
 
             val info = layoutInfo
-            if (info.totalItemsCount == 0 || alpha == 0f) return@drawWithContent
-
             val visibleItems = info.visibleItemsInfo
-            if (visibleItems.isEmpty()) return@drawWithContent
+            if (info.totalItemsCount == 0 || visibleItems.isEmpty()) return@drawWithContent
 
+            // Record even while the thumb is hidden, so the estimate is already warm when a scroll starts.
             visibleItems.forEach { estimator.record(it.index, it.size) }
 
-            val firstVisible = visibleItems.first()
+            val alphaNow = alpha.value
+            if (alphaNow == 0f) return@drawWithContent
+
             val geometry = estimator.geometry(
                 totalItems = info.totalItemsCount,
-                firstIndex = firstVisible.index,
-                firstScrolledPx = (info.viewportStartOffset - firstVisible.offset).coerceAtLeast(0),
+                firstIndex = listState.firstVisibleItemIndex,
+                firstScrolledPx = listState.firstVisibleItemScrollOffset,
                 viewportPx = info.viewportSize.height,
                 contentPaddingPx = info.beforeContentPadding + info.afterContentPadding,
                 canScrollForward = listState.canScrollForward,
@@ -230,7 +247,7 @@ fun Modifier.lazyColumnScrollbar(
 
             drawScrollbarThumb(
                 geometry = geometry,
-                color = thumbColor.copy(alpha = thumbColor.alpha * alpha),
+                color = thumbColor.copy(alpha = thumbColor.alpha * alphaNow),
                 thumbWidthDp = thumbWidthDp,
                 cornerRadiusDp = thumbCornerRadiusDp,
                 minHeightDp = thumbMinHeightDp,
@@ -264,7 +281,8 @@ fun Modifier.scrollStateScrollbar(
         .testTag(ReaderScrollIndicatorTestTag)
         .drawWithContent {
             drawContent()
-            if (alpha == 0f) return@drawWithContent
+            val alphaNow = alpha.value
+            if (alphaNow == 0f) return@drawWithContent
 
             val geometry = scrollStateThumbGeometry(
                 value = scrollState.value,
@@ -274,7 +292,7 @@ fun Modifier.scrollStateScrollbar(
 
             drawScrollbarThumb(
                 geometry = geometry,
-                color = thumbColor.copy(alpha = thumbColor.alpha * alpha),
+                color = thumbColor.copy(alpha = thumbColor.alpha * alphaNow),
                 thumbWidthDp = thumbWidthDp,
                 cornerRadiusDp = thumbCornerRadiusDp,
                 minHeightDp = thumbMinHeightDp,
