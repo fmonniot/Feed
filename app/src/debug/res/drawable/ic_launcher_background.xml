@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug launcher icon: same mark as release, on an amber tile instead of the flat
+     Paper one, so the debug install (eu.monniot.feed.debug) is easy to tell apart from
+     the release install on the home screen. Overrides the generated
+     app/src/main/res/drawable/ic_launcher_background.xml for the debug source set only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <path
+      android:fillColor="#ffddb8"
+      android:pathData="M0,0h108v108h-108z" />
+</vector>
