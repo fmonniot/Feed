@@ -27,6 +27,73 @@ import kotlinx.coroutines.delay
 const val ScrollIndicatorTestTag = "ScrollIndicator"
 
 /**
+ * Where the scrollbar thumb sits, as fractions of the track.
+ *
+ * @property sizeFraction thumb height as a fraction of the track height (0..1].
+ * @property positionFraction thumb travel, 0 = top of track, 1 = bottom.
+ */
+internal data class ThumbGeometry(val sizeFraction: Float, val positionFraction: Float)
+
+/**
+ * Estimates scrollbar thumb geometry for a list whose rows have different heights.
+ *
+ * A [LazyColumn][androidx.compose.foundation.lazy.LazyColumn] only knows the size of
+ * the rows it has composed, so the total content height has to be estimated. Two
+ * choices make the result smooth rather than "chunky":
+ *
+ *  1. The scroll position is measured in pixels, including how far the first visible
+ *     row is scrolled off the top, so the thumb moves every frame. An index-only
+ *     position only changes when a whole row enters or leaves the viewport.
+ *  2. The average row height is taken over **every row measured so far**, not just the
+ *     rows currently on screen. A visible-rows average changes whenever the visible
+ *     set changes, which makes the thumb jitter; a cumulative one converges and then
+ *     barely moves.
+ */
+internal class ScrollbarEstimator {
+    private val measured = HashMap<Int, Int>()
+    private var measuredSum = 0L
+
+    /** Records the pixel [size] of the row at [index]. Re-recording an index replaces it. */
+    fun record(index: Int, size: Int) {
+        val previous = measured.put(index, size)
+        measuredSum += size - (previous ?: 0)
+    }
+
+    /**
+     * @param totalItems number of rows in the list.
+     * @param firstIndex index of the first (possibly partially visible) row.
+     * @param firstScrolledPx how many pixels of that first row are scrolled above the viewport.
+     * @param viewportPx height of the viewport.
+     * @param contentPaddingPx before + after content padding, which scrolls with the content.
+     * @param canScrollForward whether the list can scroll further down; pins the thumb to the end when not.
+     * @return null when nothing has been measured or the content fits in the viewport.
+     */
+    fun geometry(
+        totalItems: Int,
+        firstIndex: Int,
+        firstScrolledPx: Int,
+        viewportPx: Int,
+        contentPaddingPx: Int,
+        canScrollForward: Boolean,
+    ): ThumbGeometry? {
+        if (totalItems <= 0 || measured.isEmpty() || viewportPx <= 0) return null
+
+        val avgItemPx = measuredSum.toFloat() / measured.size
+        val contentPx = avgItemPx * totalItems + contentPaddingPx
+        if (contentPx <= viewportPx) return null
+
+        val scrolledPx = firstIndex * avgItemPx + firstScrolledPx
+        val maxScrollPx = contentPx - viewportPx
+        val position = if (!canScrollForward) 1f else (scrolledPx / maxScrollPx).coerceIn(0f, 1f)
+
+        return ThumbGeometry(
+            sizeFraction = (viewportPx / contentPx).coerceIn(0f, 1f),
+            positionFraction = position,
+        )
+    }
+}
+
+/**
  * Draws a thin vertical scroll indicator on the right edge of a [LazyColumn][androidx.compose.foundation.lazy.LazyColumn],
  * reflecting the current scroll position via [listState].
  *
@@ -73,6 +140,7 @@ fun Modifier.lazyColumnScrollbar(
     )
 
     val layoutInfo by remember { derivedStateOf { listState.layoutInfo } }
+    val estimator = remember { ScrollbarEstimator() }
 
     return this
         .testTag(ScrollIndicatorTestTag)
@@ -80,36 +148,31 @@ fun Modifier.lazyColumnScrollbar(
             drawContent()
 
             val info = layoutInfo
-            val totalItems = info.totalItemsCount
-            if (totalItems == 0 || alpha == 0f) return@drawWithContent
+            if (info.totalItemsCount == 0 || alpha == 0f) return@drawWithContent
 
             val visibleItems = info.visibleItemsInfo
             if (visibleItems.isEmpty()) return@drawWithContent
 
-            // Compute the fraction of the list that is visible
+            visibleItems.forEach { estimator.record(it.index, it.size) }
+
             val firstVisible = visibleItems.first()
+            val geometry = estimator.geometry(
+                totalItems = info.totalItemsCount,
+                firstIndex = firstVisible.index,
+                firstScrolledPx = (info.viewportStartOffset - firstVisible.offset).coerceAtLeast(0),
+                viewportPx = info.viewportSize.height,
+                contentPaddingPx = info.beforeContentPadding + info.afterContentPadding,
+                canScrollForward = listState.canScrollForward,
+            ) ?: return@drawWithContent
 
-            val visibleItemCount = visibleItems.size
-
-            // If all items fit on screen, no scrollbar needed
-            if (visibleItemCount >= totalItems) return@drawWithContent
-
-            // Calculate thumb size proportional to visible / total items
             val thumbWidthPx = thumbWidthDp * density
             val thumbMinHeightPx = thumbMinHeightDp * density
             val rightInsetPx = rightInsetDp * density
             val cornerRadiusPx = thumbCornerRadiusDp * density
 
             val trackHeight = size.height
-            val rawThumbHeight = (visibleItemCount.toFloat() / totalItems) * trackHeight
-            val thumbHeight = rawThumbHeight.coerceAtLeast(thumbMinHeightPx)
-
-            // Index-based scroll fraction: stable regardless of variable row heights
-            val scrollFraction = firstVisible.index.toFloat() /
-                (totalItems - visibleItemCount).coerceAtLeast(1)
-
-            // Position the thumb
-            val thumbTop = scrollFraction.coerceIn(0f, 1f) * (trackHeight - thumbHeight)
+            val thumbHeight = (geometry.sizeFraction * trackHeight).coerceAtLeast(thumbMinHeightPx)
+            val thumbTop = geometry.positionFraction * (trackHeight - thumbHeight)
 
             drawRoundRect(
                 color = thumbColor.copy(alpha = thumbColor.alpha * alpha),
