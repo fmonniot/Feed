@@ -2,6 +2,7 @@ package eu.monniot.feed.ui.feed
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -25,6 +27,13 @@ import kotlinx.coroutines.delay
  * verify the scroll indicator is present in the composition.
  */
 const val ScrollIndicatorTestTag = "ScrollIndicator"
+
+/**
+ * Test tag applied to the reader body's scrollbar container. Distinct from
+ * [ScrollIndicatorTestTag] because in the side-by-side layout the article list and the
+ * reader are on screen together and a test must be able to tell them apart.
+ */
+const val ReaderScrollIndicatorTestTag = "ReaderScrollIndicator"
 
 /**
  * Where the scrollbar thumb sits, as fractions of the track.
@@ -94,6 +103,79 @@ internal class ScrollbarEstimator {
 }
 
 /**
+ * Thumb geometry for a [ScrollState]-backed scroll container (e.g. the reader body).
+ *
+ * Unlike a lazy list, a `verticalScroll` column has measured all of its content, so
+ * [value] / [maxValue] are exact pixel figures and no estimation is needed: the thumb
+ * tracks the finger pixel for pixel.
+ *
+ * @param value current scroll offset in px ([ScrollState.value]).
+ * @param maxValue maximum scroll offset in px ([ScrollState.maxValue]).
+ * @param viewportPx height of the scroll viewport in px.
+ * @return null when the content fits (nothing to scroll) or the max is not known yet
+ *   ([ScrollState.maxValue] is `Int.MAX_VALUE` until the first layout).
+ */
+internal fun scrollStateThumbGeometry(value: Int, maxValue: Int, viewportPx: Int): ThumbGeometry? {
+    if (maxValue <= 0 || maxValue == Int.MAX_VALUE || viewportPx <= 0) return null
+    val contentPx = viewportPx.toLong() + maxValue
+    return ThumbGeometry(
+        sizeFraction = (viewportPx.toFloat() / contentPx).coerceIn(0f, 1f),
+        positionFraction = (value.toFloat() / maxValue).coerceIn(0f, 1f),
+    )
+}
+
+/**
+ * Fade-in / fade-out alpha for a scrollbar: 1 while [isScrolling] and for [fadeOutDelayMs]
+ * after it stops, then fading to 0. Shared by every scrollbar modifier in this file.
+ */
+@Composable
+private fun rememberScrollbarAlpha(isScrolling: Boolean, fadeOutDelayMs: Long): Float {
+    // The "visible" flag stays true while scrolling and for a delay after
+    var indicatorVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isScrolling) {
+        if (isScrolling) {
+            indicatorVisible = true
+        } else {
+            delay(fadeOutDelayMs)
+            indicatorVisible = false
+        }
+    }
+
+    val alpha by animateFloatAsState(
+        targetValue = if (indicatorVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (indicatorVisible) 150 else 500),
+        label = "scrollbar-alpha",
+    )
+    return alpha
+}
+
+/** Draws the thumb described by [geometry] on the right edge of this scope's track. */
+private fun DrawScope.drawScrollbarThumb(
+    geometry: ThumbGeometry,
+    color: Color,
+    thumbWidthDp: Float,
+    cornerRadiusDp: Float,
+    minHeightDp: Float,
+    rightInsetDp: Float,
+) {
+    val thumbWidthPx = thumbWidthDp * density
+    val rightInsetPx = rightInsetDp * density
+    val cornerRadiusPx = cornerRadiusDp * density
+
+    val trackHeight = size.height
+    val thumbHeight = (geometry.sizeFraction * trackHeight).coerceAtLeast(minHeightDp * density)
+    val thumbTop = geometry.positionFraction * (trackHeight - thumbHeight)
+
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(x = size.width - thumbWidthPx - rightInsetPx, y = thumbTop),
+        size = Size(thumbWidthPx, thumbHeight),
+        cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+    )
+}
+
+/**
  * Draws a thin vertical scroll indicator on the right edge of a [LazyColumn][androidx.compose.foundation.lazy.LazyColumn],
  * reflecting the current scroll position via [listState].
  *
@@ -117,27 +199,8 @@ fun Modifier.lazyColumnScrollbar(
     rightInsetDp: Float = 2f,
     fadeOutDelayMs: Long = 1500L,
 ): Modifier {
-    // Track whether the user is actively scrolling
     val isScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
-
-    // The "visible" flag stays true while scrolling and for a delay after
-    var indicatorVisible by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isScrolling) {
-        if (isScrolling) {
-            indicatorVisible = true
-        } else {
-            delay(fadeOutDelayMs)
-            indicatorVisible = false
-        }
-    }
-
-    // Animate alpha for the fade-in / fade-out
-    val alpha by animateFloatAsState(
-        targetValue = if (indicatorVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = if (indicatorVisible) 150 else 500),
-        label = "scrollbar-alpha",
-    )
+    val alpha = rememberScrollbarAlpha(isScrolling, fadeOutDelayMs)
 
     val layoutInfo by remember { derivedStateOf { listState.layoutInfo } }
     val estimator = remember { ScrollbarEstimator() }
@@ -165,23 +228,57 @@ fun Modifier.lazyColumnScrollbar(
                 canScrollForward = listState.canScrollForward,
             ) ?: return@drawWithContent
 
-            val thumbWidthPx = thumbWidthDp * density
-            val thumbMinHeightPx = thumbMinHeightDp * density
-            val rightInsetPx = rightInsetDp * density
-            val cornerRadiusPx = thumbCornerRadiusDp * density
-
-            val trackHeight = size.height
-            val thumbHeight = (geometry.sizeFraction * trackHeight).coerceAtLeast(thumbMinHeightPx)
-            val thumbTop = geometry.positionFraction * (trackHeight - thumbHeight)
-
-            drawRoundRect(
+            drawScrollbarThumb(
+                geometry = geometry,
                 color = thumbColor.copy(alpha = thumbColor.alpha * alpha),
-                topLeft = Offset(
-                    x = size.width - thumbWidthPx - rightInsetPx,
-                    y = thumbTop,
-                ),
-                size = Size(thumbWidthPx, thumbHeight),
-                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                thumbWidthDp = thumbWidthDp,
+                cornerRadiusDp = thumbCornerRadiusDp,
+                minHeightDp = thumbMinHeightDp,
+                rightInsetDp = rightInsetDp,
+            )
+        }
+}
+
+/**
+ * The same scroll indicator as [lazyColumnScrollbar], for a `verticalScroll(scrollState)`
+ * container such as the reader body.
+ *
+ * Apply it **before** `verticalScroll` in the modifier chain so the thumb is drawn over the
+ * fixed viewport rather than scrolling away with the content. Because a [ScrollState] knows
+ * its exact content size, the thumb needs no estimation (see [scrollStateThumbGeometry]).
+ */
+@Composable
+fun Modifier.scrollStateScrollbar(
+    scrollState: ScrollState,
+    thumbColor: Color = Color(0x4D1A1F28), // ink (#1a1f28) at 0.30 alpha
+    thumbWidthDp: Float = 4f,
+    thumbCornerRadiusDp: Float = 2f,
+    thumbMinHeightDp: Float = 32f,
+    rightInsetDp: Float = 2f,
+    fadeOutDelayMs: Long = 1500L,
+): Modifier {
+    val isScrolling by remember { derivedStateOf { scrollState.isScrollInProgress } }
+    val alpha = rememberScrollbarAlpha(isScrolling, fadeOutDelayMs)
+
+    return this
+        .testTag(ReaderScrollIndicatorTestTag)
+        .drawWithContent {
+            drawContent()
+            if (alpha == 0f) return@drawWithContent
+
+            val geometry = scrollStateThumbGeometry(
+                value = scrollState.value,
+                maxValue = scrollState.maxValue,
+                viewportPx = size.height.toInt(),
+            ) ?: return@drawWithContent
+
+            drawScrollbarThumb(
+                geometry = geometry,
+                color = thumbColor.copy(alpha = thumbColor.alpha * alpha),
+                thumbWidthDp = thumbWidthDp,
+                cornerRadiusDp = thumbCornerRadiusDp,
+                minHeightDp = thumbMinHeightDp,
+                rightInsetDp = rightInsetDp,
             )
         }
 }

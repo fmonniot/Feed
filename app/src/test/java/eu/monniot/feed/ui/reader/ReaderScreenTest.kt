@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import eu.monniot.feed.shared.ArticleItem
+import eu.monniot.feed.ui.feed.ReaderScrollIndicatorTestTag
 import eu.monniot.feed.ui.theme.ButtonSize
 import eu.monniot.feed.ui.theme.FeedTheme
 import eu.monniot.feed.ui.theme.SourceSerif4
@@ -222,6 +223,27 @@ class ReaderScreenTest {
     // ---------------------------------------------------------------------------
     // Test: ↩ Mark unread button (ticket #40 / READ-7)
     // ---------------------------------------------------------------------------
+
+    /**
+     * The reader body carries the scroll indicator. Only the modifier's presence is asserted here
+     * (and the geometry in ScrollStateThumbGeometryTest): the thumb itself fades in only while a
+     * scroll is in progress, so how it looks on a long article is manual verification.
+     */
+    @Test
+    fun readerBodyHasScrollIndicator() {
+        val longHtml = (1..80).joinToString("") { "<p>paragraph $it with a few words to take up room</p>" }
+        composeTestRule.setContent {
+            FeedTheme {
+                ReaderScreen(
+                    article = makeArticle(content = longHtml),
+                    fontSize = 18,
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(ReaderScrollIndicatorTestTag).assertExists()
+    }
 
     @Test
     fun markUnreadButtonIsPresent() {

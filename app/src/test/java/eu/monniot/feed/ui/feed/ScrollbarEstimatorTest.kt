@@ -94,3 +94,41 @@ class ScrollbarEstimatorTest {
         assertNotNull(e.geometry(30, 0, 0, 1000, 0, true))
     }
 }
+
+/** Pure-logic tests for the exact thumb geometry used on the reader body ([scrollStateScrollbar]). */
+class ScrollStateThumbGeometryTest {
+
+    @Test
+    fun thumbIsProportionalAndTracksScrollPixelForPixel() {
+        // viewport 1000 + maxValue 3000 → content 4000 → thumb is a quarter of the track.
+        val top = scrollStateThumbGeometry(value = 0, maxValue = 3000, viewportPx = 1000)!!
+        val mid = scrollStateThumbGeometry(value = 1500, maxValue = 3000, viewportPx = 1000)!!
+        val end = scrollStateThumbGeometry(value = 3000, maxValue = 3000, viewportPx = 1000)!!
+        assertEquals(0.25f, top.sizeFraction, 1e-6f)
+        assertEquals(0f, top.positionFraction, 0f)
+        assertEquals(0.5f, mid.positionFraction, 1e-6f)
+        assertEquals(1f, end.positionFraction, 0f)
+    }
+
+    @Test
+    fun everyPixelOfScrollMovesTheThumb() {
+        val positions = (0..50).map {
+            scrollStateThumbGeometry(value = it, maxValue = 5000, viewportPx = 1000)!!.positionFraction
+        }
+        assertTrue("strictly increasing: $positions", positions.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun nullWhenContentFitsOrMaxNotYetKnown() {
+        assertNull(scrollStateThumbGeometry(value = 0, maxValue = 0, viewportPx = 1000))
+        // ScrollState.maxValue is Int.MAX_VALUE until the first layout pass.
+        assertNull(scrollStateThumbGeometry(value = 0, maxValue = Int.MAX_VALUE, viewportPx = 1000))
+        assertNull(scrollStateThumbGeometry(value = 0, maxValue = 3000, viewportPx = 0))
+    }
+
+    @Test
+    fun overscrolledValueIsClamped() {
+        val g = scrollStateThumbGeometry(value = 9000, maxValue = 3000, viewportPx = 1000)!!
+        assertEquals(1f, g.positionFraction, 0f)
+    }
+}

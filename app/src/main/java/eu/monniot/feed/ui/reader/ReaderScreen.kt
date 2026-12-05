@@ -99,6 +99,7 @@ import eu.monniot.feed.shared.util.imageCaption
 import eu.monniot.feed.shared.util.pixelsToDp
 import eu.monniot.feed.shared.util.inlineImageSize
 import eu.monniot.feed.shared.util.isTrackingImage
+import eu.monniot.feed.ui.feed.scrollStateScrollbar
 import eu.monniot.feed.ui.theme.ButtonSize
 import eu.monniot.feed.ui.theme.FeedTone
 import eu.monniot.feed.ui.theme.FeedTheme
@@ -1309,6 +1310,8 @@ fun ReaderScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { viewportCoordinates = it }
+                    // Before verticalScroll: drawn over the fixed viewport, not scrolled with the text.
+                    .scrollStateScrollbar(scrollState)
                     .verticalScroll(scrollState)
                     .padding(
                         start = if (pane) 32.dp else 24.dp,
