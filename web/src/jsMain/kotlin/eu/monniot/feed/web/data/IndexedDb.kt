@@ -56,6 +56,7 @@ external class IDBObjectStore : EventTarget {
 }
 
 external class IDBIndex {
+    fun getAllKeys(query: dynamic = definedExternally): IDBRequest
     fun openCursor(range: dynamic = definedExternally, direction: String = definedExternally): IDBRequest
     fun count(query: dynamic = definedExternally): IDBRequest
 }
@@ -96,17 +97,20 @@ inline fun getIndexedDB(): IDBFactory =
  * `open()`, not just one of them. Centralizing it here is what makes that true regardless
  * of call order.
  *
+ * [upgrade] is the `versionchange` transaction of the open request, needed to change
+ * indexes on a store that already exists.
+ *
  * Every creation is guarded by [containsStore], so running this against an
  * already-up-to-date database (the common case: in production `IndexedDbArticleStore`
  * always opens first, so `IndexedDbFeedStore`'s own `onupgradeneeded` typically never even
  * fires) is a no-op that never touches, let alone drops, existing data.
  */
-internal fun ensureFeedDbSchema(db: IDBDatabase) {
+internal fun ensureFeedDbSchema(db: IDBDatabase, upgrade: IDBTransaction) {
     if (!containsStore(db.objectStoreNames, IndexedDbArticleStore.STORE_ARTICLES)) {
         val store = db.createObjectStore(IndexedDbArticleStore.STORE_ARTICLES, js("({keyPath: 'id'})"))
-        store.createIndex(IndexedDbArticleStore.INDEX_PUBLISHED_SEQ, arrayOf("published", "seq"))
         store.createIndex(IndexedDbArticleStore.INDEX_FEED_ID, "feed_id")
     }
+    ensureArticleIndexes(upgrade.objectStore(IndexedDbArticleStore.STORE_ARTICLES))
     if (!containsStore(db.objectStoreNames, IndexedDbArticleStore.STORE_META)) {
         db.createObjectStore(IndexedDbArticleStore.STORE_META, js("({keyPath: 'key'})"))
     }
@@ -122,6 +126,33 @@ internal fun ensureFeedDbSchema(db: IDBDatabase) {
     // screen can group feeds into folders. See IndexedDbCategoryStore.
     if (!containsStore(db.objectStoreNames, IndexedDbCategoryStore.STORE_CATEGORIES)) {
         db.createObjectStore(IndexedDbCategoryStore.STORE_CATEGORIES, js("({keyPath: 'id'})"))
+    }
+}
+
+/**
+ * Create the derived-key indexes (version 5) and backfill their keys onto records
+ * written by earlier versions. Rewriting in place keeps the offline mirror and the
+ * sync cursor intact, so upgrading doesn't force a re-download.
+ */
+private fun ensureArticleIndexes(store: IDBObjectStore) {
+    val existing = store.asDynamic().indexNames
+    if (containsStore(existing, IndexedDbArticleStore.INDEX_SORT)) return
+
+    if (containsStore(existing, "by_published_seq")) store.asDynamic().deleteIndex("by_published_seq")
+    store.createIndex(IndexedDbArticleStore.INDEX_SORT, arrayOf("sort_published", "seq"))
+    store.createIndex(IndexedDbArticleStore.INDEX_FEED_SORT, arrayOf("feed_id", "sort_published", "seq"))
+    store.createIndex(IndexedDbArticleStore.INDEX_UNREAD_SORT, arrayOf("unread", "sort_published", "seq"))
+    store.createIndex(IndexedDbArticleStore.INDEX_FEED_UNREAD, arrayOf("feed_id", "unread"))
+
+    val request = store.openCursor()
+    request.onsuccess = {
+        val cursor = request.result
+        if (cursor != null) {
+            val record = cursor.value
+            setIndexKeys(record)
+            cursor.update(record)
+            cursor.`continue`()
+        }
     }
 }
 

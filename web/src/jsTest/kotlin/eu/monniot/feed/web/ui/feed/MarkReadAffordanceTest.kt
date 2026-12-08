@@ -92,6 +92,20 @@ class MarkReadAffordanceTest {
         kotlin.test.assertTrue(foundDot, "unread dot must still be present alongside the mark-read button")
     }
 
+    @Test
+    fun markReadButtonFillsImmediatelyWhenPending() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+
+        showMarkReadPending(btn)
+
+        kotlin.test.assertTrue(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background)
+    }
+
     // -------------------------------------------------------------------------
     // Reader ↩ Mark unread button (READ-7)
     // -------------------------------------------------------------------------

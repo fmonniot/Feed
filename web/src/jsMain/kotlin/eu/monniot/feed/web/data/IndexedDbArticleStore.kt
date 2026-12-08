@@ -48,9 +48,14 @@ internal fun abortExceptionFor(error: dynamic): Exception =
  *
  * ## Schema
  * - Object store **`articles`** (keyPath `id`):
- *   Stores [Article] instances as plain JS objects. Indexes:
- *   - `by_published_seq` on `[published, seq]` for the `published DESC, seq DESC` ordering.
- *   - `by_feed_id` on `feed_id` for per-feed filtering.
+ *   Stores [Article] instances as plain JS objects, plus two derived index keys
+ *   (see [setIndexKeys]). Indexes:
+ *   - `by_sort` on `[sort_published, seq]` for the All view.
+ *   - `by_feed_sort` on `[feed_id, sort_published, seq]` for the per-feed view.
+ *   - `by_unread_sort` on `[unread, sort_published, seq]` for the Unread view and
+ *     the global unread count.
+ *   - `by_feed_unread` on `[feed_id, unread]` for per-feed unread counts.
+ *   - `by_feed_id` on `feed_id` for per-feed totals and deletes.
  * - Object store **`meta`** (keyPath `key`):
  *   Stores key/value pairs; the sync cursor lives under key `"syncCursor"`.
  *
@@ -61,12 +66,17 @@ internal fun abortExceptionFor(error: dynamic): Exception =
  * observer API (which doesn't exist).
  *
  * ## Ordering
- * `published DESC, seq DESC` with nulls last. IndexedDB sorts keys ascending and
- * cannot sort compound index components independently. We open a `prev` cursor on
- * the `by_published_seq` index to get descending order, but null `published` values
- * are excluded from the index by IndexedDB (keys containing `null`/`undefined` are
- * skipped). Articles with null `published` are collected separately and appended
- * after all non-null articles, ordered by `seq DESC`.
+ * `published DESC, seq DESC` with nulls last. We open a `prev` cursor on one of the
+ * `*_sort` indexes to get descending order. IndexedDB leaves a record out of an
+ * index when any key component is `null`, so the indexes use `sort_published`,
+ * which maps a null `published` to `-Infinity` (i.e. sorts it last).
+ *
+ * ## Query cost
+ * Every write makes every observer re-query, including one unread count per feed.
+ * IndexedDB deserializes the whole record (article body included) on each cursor
+ * step, so counts must use native index `count()` and pages must stop at the end
+ * of their window. A full-store walk here shows up as seconds of lag between a
+ * "mark read" click and the UI reacting.
  */
 class IndexedDbArticleStore private constructor(
     private val db: IDBDatabase,
@@ -114,7 +124,9 @@ class IndexedDbArticleStore private constructor(
         // (category_id/is_paused/error_count/server_feed_status/severity) in the same
         // release, but IndexedDB records are schemaless JS objects, so that widening needs
         // no version bump or migration of its own — only the new object store does.
-        internal const val DB_VERSION = 4
+        // Version 5: replaces `by_published_seq` with indexes over derived keys, and
+        // backfills those keys onto existing article records (see ensureFeedDbSchema).
+        internal const val DB_VERSION = 5
         internal const val STORE_ARTICLES = "articles"
         internal const val STORE_META = "meta"
         internal const val STORE_PENDING_MUTATIONS = "pending_mutations"
@@ -123,7 +135,10 @@ class IndexedDbArticleStore private constructor(
         // what keeps "the index I create" and "the index I query" a compile-time link —
         // with literals on the creation side, renaming one silently breaks per-feed
         // queries for fresh installs only (existing stores keep the old index).
-        internal const val INDEX_PUBLISHED_SEQ = "by_published_seq"
+        internal const val INDEX_SORT = "by_sort"
+        internal const val INDEX_FEED_SORT = "by_feed_sort"
+        internal const val INDEX_UNREAD_SORT = "by_unread_sort"
+        internal const val INDEX_FEED_UNREAD = "by_feed_unread"
         internal const val INDEX_FEED_ID = "by_feed_id"
         private const val CURSOR_KEY = "syncCursor"
 
@@ -164,7 +179,7 @@ class IndexedDbArticleStore private constructor(
                     // database, and whichever store's open() call is first to see an
                     // out-of-date version is the one whose onupgradeneeded fires — so the
                     // full schema must be creatable from either entry point.
-                    ensureFeedDbSchema(db)
+                    ensureFeedDbSchema(db, request.asDynamic().transaction.unsafeCast<IDBTransaction>())
                 }
                 request.onsuccess = {
                     val database = request.result.unsafeCast<IDBDatabase>()
@@ -281,6 +296,7 @@ class IndexedDbArticleStore private constructor(
                 val existing = awaitRequest(store.get(id))
                 if (existing != null) {
                     existing.is_read = isRead
+                    setIndexKeys(existing)
                     store.put(existing)
                 }
             }
@@ -290,34 +306,14 @@ class IndexedDbArticleStore private constructor(
     override suspend fun unreadIds(filter: ArticleFilter): List<Int> {
         return withTransaction(STORE_ARTICLES, "readonly") { tx ->
             val store = tx.objectStore(STORE_ARTICLES)
-            val ids = mutableListOf<Int>()
-
-            // ByFeed narrows the scan via the feed_id index; All / UnreadOnly scan
-            // the whole store. Either way we collect ids of rows with is_read=false.
-            val req = when (filter) {
+            // Primary keys straight from the unread indexes — no record is loaded.
+            val request = when (filter) {
                 is ArticleFilter.ByFeed ->
-                    store.index(INDEX_FEED_ID).openCursor(IDBKeyRange.only(filter.feedId))
-                else -> store.openCursor()
+                    store.index(INDEX_FEED_UNREAD).getAllKeys(feedUnreadRange(filter.feedId))
+                else -> store.index(INDEX_UNREAD_SORT).getAllKeys(prefixRange(UNREAD))
             }
-            suspendCancellableCoroutine { cont ->
-                req.onsuccess = onSuccess@{ _ ->
-                    if (!cont.isActive) return@onSuccess
-                    val cursor = req.result?.unsafeCast<IDBCursor>()
-                    if (cursor != null) {
-                        if (!(cursor.value.is_read as Boolean)) {
-                            ids.add(jsNumberToInt(cursor.value.id)!!)
-                        }
-                        cursor.`continue`()
-                    } else {
-                        cont.resume(Unit)
-                    }
-                }
-                req.onerror = {
-                    cont.resumeWithException(RuntimeException("Unread ids cursor error: ${req.error}"))
-                }
-            }
-
-            ids
+            val keys = awaitRequest(request).unsafeCast<Array<Any>>()
+            keys.map { jsNumberToInt(it)!! }
         }
     }
 
@@ -424,148 +420,65 @@ class IndexedDbArticleStore private constructor(
 
     /**
      * Query a windowed page of articles matching [filter], ordered
-     * `published DESC, seq DESC` with null published last.
+     * `published DESC, seq DESC` with null published last. Reads at most
+     * `window.last + 1` records (plus the kept article in the Unread view).
      */
     private suspend fun queryPage(filter: ArticleFilter, window: IntRange): List<Article> {
-        val offset = window.first
-        val count = window.last - window.first + 1
-        if (count <= 0) return emptyList()
+        if (window.isEmpty()) return emptyList()
+        val limit = window.last + 1
 
         return withTransaction(STORE_ARTICLES, "readonly") { tx ->
             val store = tx.objectStore(STORE_ARTICLES)
-            val result = mutableListOf<Article>()
-            var skipped = 0
-            var collected = 0
+            val request = when (filter) {
+                is ArticleFilter.All -> store.index(INDEX_SORT).openCursor(null, "prev")
+                is ArticleFilter.ByFeed ->
+                    store.index(INDEX_FEED_SORT).openCursor(prefixRange(filter.feedId), "prev")
+                is ArticleFilter.UnreadOnly ->
+                    store.index(INDEX_UNREAD_SORT).openCursor(prefixRange(UNREAD), "prev")
+            }
 
-            // Phase 1: cursor over index in "prev" direction for non-null published.
-            // Skip the first `offset` matching articles, then collect up to `count`.
-            var phase1MatchCount = 0
-            val index = store.index("by_published_seq")
+            val result = mutableListOf<Article>()
             suspendCancellableCoroutine { cont ->
-                val req = index.openCursor(null, "prev")
-                req.onsuccess = onSuccess@{ _ ->
+                request.onsuccess = onSuccess@{ _ ->
                     if (!cont.isActive) return@onSuccess
-                    val cursor = req.result?.unsafeCast<IDBCursor>()
-                    if (cursor != null && collected < count) {
-                        val article = jsToArticle(cursor.value)
-                        if (matchesFilter(article, filter)) {
-                            phase1MatchCount++
-                            if (skipped < offset) {
-                                skipped++
-                            } else {
-                                result.add(article)
-                                collected++
-                            }
-                        }
-                        cursor.`continue`()
+                    val cursor = request.result?.unsafeCast<IDBCursor>()
+                    if (cursor != null) {
+                        result.add(jsToArticle(cursor.value))
+                        if (result.size < limit) cursor.`continue`() else cont.resume(Unit)
                     } else {
                         cont.resume(Unit)
                     }
                 }
-                req.onerror = {
-                    cont.resumeWithException(RuntimeException("Cursor error: ${req.error}"))
+                request.onerror = {
+                    cont.resumeWithException(RuntimeException("Cursor error: ${request.error}"))
                 }
             }
 
-            // Phase 2: only needed if Phase 1 didn't fill the window.
-            // Null-published articles sort last, so they only appear when the
-            // window extends past all non-null articles.
-            if (collected < count) {
-                val nullOffset = maxOf(0, offset - phase1MatchCount)
-                val remaining = count - collected
-                val nullArticles = mutableListOf<Article>()
-
-                suspendCancellableCoroutine { cont ->
-                    val req = store.openCursor()
-                    req.onsuccess = onSuccess@{ _ ->
-                        if (!cont.isActive) return@onSuccess
-                        val cursor = req.result?.unsafeCast<IDBCursor>()
-                        if (cursor != null) {
-                            val article = jsToArticle(cursor.value)
-                            if (article.published == null && matchesFilter(article, filter)) {
-                                nullArticles.add(article)
-                            }
-                            cursor.`continue`()
-                        } else {
-                            cont.resume(Unit)
-                        }
-                    }
-                    req.onerror = {
-                        cont.resumeWithException(RuntimeException("Cursor error: ${req.error}"))
-                    }
+            // The Unread view keeps the opened article listed after it's read. It is no
+            // longer in the unread index, so fetch it by id and slot it into place.
+            val keepId = (filter as? ArticleFilter.UnreadOnly)?.keepArticleId
+            if (keepId != null) {
+                val record = awaitRequest(store.get(keepId))
+                if (record != null && record.is_read as Boolean) {
+                    result.add(jsToArticle(record))
+                    result.sortWith(pageOrder)
                 }
-
-                nullArticles.sortByDescending { it.seq }
-                result.addAll(nullArticles.drop(nullOffset).take(remaining))
             }
 
-            result
+            result.drop(window.first).take(limit - window.first)
         }
     }
 
-    /**
-     * Count unread articles matching [filter].
-     *
-     * Uses a cursor to iterate and count matches. Each cursor step loads the
-     * full JS object (IndexedDB has no projection API), but we only read the
-     * `is_read` field and discard the rest — no Kotlin [Article] is allocated.
-     */
+    /** Count unread articles matching [filter], using native index counts only. */
     private suspend fun queryUnreadCount(filter: ArticleFilter): Int {
         return withTransaction(STORE_ARTICLES, "readonly") { tx ->
             val store = tx.objectStore(STORE_ARTICLES)
-            var count = 0
-
-            when (filter) {
-                is ArticleFilter.ByFeed -> {
-                    // Use the feed_id index to narrow the scan
-                    val index = store.index(INDEX_FEED_ID)
-                    val range = IDBKeyRange.only(filter.feedId)
-                    suspendCancellableCoroutine { cont ->
-                        val req = index.openCursor(range)
-                        req.onsuccess = onSuccess@{ _ ->
-                            if (!cont.isActive) return@onSuccess
-                            val cursor = req.result?.unsafeCast<IDBCursor>()
-                            if (cursor != null) {
-                                val isRead = cursor.value.is_read as Boolean
-                                if (!isRead) count++
-                                cursor.`continue`()
-                            } else {
-                                cont.resume(Unit)
-                            }
-                        }
-                        req.onerror = {
-                            cont.resumeWithException(
-                                RuntimeException("Count cursor error: ${req.error}")
-                            )
-                        }
-                    }
-                }
-
-                else -> {
-                    // Full scan for All and UnreadOnly
-                    suspendCancellableCoroutine { cont ->
-                        val req = store.openCursor()
-                        req.onsuccess = onSuccess@{ _ ->
-                            if (!cont.isActive) return@onSuccess
-                            val cursor = req.result?.unsafeCast<IDBCursor>()
-                            if (cursor != null) {
-                                val isRead = cursor.value.is_read as Boolean
-                                if (!isRead) count++
-                                cursor.`continue`()
-                            } else {
-                                cont.resume(Unit)
-                            }
-                        }
-                        req.onerror = {
-                            cont.resumeWithException(
-                                RuntimeException("Count cursor error: ${req.error}")
-                            )
-                        }
-                    }
-                }
+            val request = when (filter) {
+                is ArticleFilter.ByFeed ->
+                    store.index(INDEX_FEED_UNREAD).count(feedUnreadRange(filter.feedId))
+                else -> store.index(INDEX_UNREAD_SORT).count(prefixRange(UNREAD))
             }
-
-            count
+            jsNumberToInt(awaitRequest(request)) ?: 0
         }
     }
 
@@ -603,12 +516,18 @@ class IndexedDbArticleStore private constructor(
         }
     }
 
-    private fun matchesFilter(article: Article, filter: ArticleFilter): Boolean =
-        when (filter) {
-            is ArticleFilter.All -> true
-            is ArticleFilter.UnreadOnly -> !article.is_read || article.id == filter.keepArticleId
-            is ArticleFilter.ByFeed -> article.feed_id == filter.feedId
-        }
+    /** Mirrors the `prev` cursor order of the `*_sort` indexes. */
+    private val pageOrder: Comparator<Article> =
+        compareByDescending<Article> { it.published ?: Long.MIN_VALUE }
+            .thenByDescending { it.seq }
+            .thenByDescending { it.id }
+
+    /** Every compound key starting with [first]; arrays sort after all numbers. */
+    private fun prefixRange(first: Int): IDBKeyRange =
+        IDBKeyRange.bound(arrayOf<Any>(first), arrayOf<Any>(first, emptyArray<Any>()))
+
+    private fun feedUnreadRange(feedId: Int): IDBKeyRange =
+        IDBKeyRange.only(arrayOf<Any>(feedId, UNREAD))
 
     // -----------------------------------------------------------------------
     // JS <-> Article conversion
@@ -638,6 +557,7 @@ class IndexedDbArticleStore private constructor(
         obj.link_status = article.link_status
         obj.link_checked_at = article.link_checked_at?.toDouble()
         obj.seq = article.seq.toDouble()
+        setIndexKeys(obj)
         return obj
     }
 
@@ -725,6 +645,20 @@ class IndexedDbArticleStore private constructor(
                 cont.resumeWithException(RuntimeException("IDB request error: ${request.error}"))
             }
         }
+}
+
+/** Value of the `unread` index key for an unread article (read articles hold 0). */
+private const val UNREAD = 1
+
+/**
+ * Derive the index keys on an article record from its `is_read` and `published`
+ * fields. IndexedDB can index neither booleans nor nulls, hence the numeric
+ * stand-ins. Every write that touches either source field must call this.
+ */
+internal fun setIndexKeys(record: dynamic) {
+    record.unread = if (record.is_read as Boolean) 0 else UNREAD
+    record.sort_published =
+        if (record.published == null) Double.NEGATIVE_INFINITY else record.published
 }
 
 /**

@@ -656,6 +656,7 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
             val articleId = btn.getAttribute("data-article-id") ?: continue
             btn.addEventListener("click", { event ->
                 event.stopPropagation()
+                showMarkReadPending(btn)
                 viewModel.markAsRead(articleId)
             })
             btn.addEventListener("mouseenter", {
@@ -664,12 +665,25 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
                 btn.style.color = "var(--feed-ink2)"
             })
             btn.addEventListener("mouseleave", {
+                if (btn.hasAttribute("data-pending")) return@addEventListener
                 btn.style.borderColor = "var(--feed-border)"
                 btn.style.background = "transparent"
                 btn.style.color = "var(--feed-ink3)"
             })
         }
     }
+}
+
+/**
+ * Fill the check button the moment it's clicked, so the click is acknowledged even
+ * if the store write is queued behind a sync. The re-render that follows the write
+ * replaces the row (and this button).
+ */
+internal fun showMarkReadPending(btn: HTMLElement) {
+    btn.setAttribute("data-pending", "")
+    btn.style.borderColor = "var(--feed-accent)"
+    btn.style.background = "var(--feed-accent)"
+    btn.style.color = "white"
 }
 
 // Internal visibility so tests can call this directly to inspect rendered DOM.
