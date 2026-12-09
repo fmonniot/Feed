@@ -144,15 +144,28 @@ private fun ensureArticleIndexes(store: IDBObjectStore) {
     store.createIndex(IndexedDbArticleStore.INDEX_UNREAD_SORT, arrayOf("unread", "sort_published", "seq"))
     store.createIndex(IndexedDbArticleStore.INDEX_FEED_UNREAD, arrayOf("feed_id", "unread"))
 
+    // An exception here aborts the versionchange transaction, so the open fails and
+    // every later load retries the same upgrade: the database would never open
+    // again. A bad record is therefore repaired or skipped, never thrown on.
     val request = store.openCursor()
     request.onsuccess = {
         val cursor = request.result
         if (cursor != null) {
             val record = cursor.value
-            setIndexKeys(record)
-            cursor.update(record)
+            try {
+                // A record without a boolean is_read is treated as unread, and the
+                // field is rewritten so later reads of the record don't throw either.
+                if (jsTypeOf(record.is_read) != "boolean") record.is_read = false
+                setIndexKeys(record)
+                cursor.update(record)
+            } catch (e: Throwable) {
+                console.warn("v5 index backfill skipped article ${cursor.primaryKey}:", e)
+            }
             cursor.`continue`()
         }
+    }
+    request.onerror = {
+        console.error("v5 index backfill failed:", request.error)
     }
 }
 

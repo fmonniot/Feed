@@ -1616,7 +1616,7 @@ class IndexedDbArticleStoreTest {
     // -----------------------------------------------------------------------
 
     /** A v4 database: articles carry no derived keys and use the old index. */
-    private suspend fun createV4Database(name: String) {
+    private suspend fun createV4Database(name: String, withMalformedRecord: Boolean = false) {
         suspendCancellableCoroutine<Unit> { cont ->
             val request = getIndexedDB().open(name, 4)
             request.onupgradeneeded = {
@@ -1632,19 +1632,20 @@ class IndexedDbArticleStoreTest {
             request.onsuccess = {
                 val db = request.result.unsafeCast<IDBDatabase>()
                 val tx = db.transaction(arrayOf(IndexedDbArticleStore.STORE_ARTICLES), "readwrite")
-                fun put(id: Int, feedId: Int, published: Double?, isRead: Boolean) {
+                fun put(id: Int, feedId: Int, published: Double?, isRead: Boolean?) {
                     val record = js("{}")
                     record.id = id
                     record.feed_id = feedId
                     record.guid = "guid-$id"
                     record.published = published
-                    record.is_read = isRead
+                    if (isRead != null) record.is_read = isRead
                     record.seq = id.toDouble()
                     tx.objectStore(IndexedDbArticleStore.STORE_ARTICLES).put(record)
                 }
                 put(1, feedId = 1, published = 1000.0, isRead = false)
                 put(2, feedId = 2, published = 2000.0, isRead = true)
                 put(3, feedId = 1, published = null, isRead = false)
+                if (withMalformedRecord) put(4, feedId = 2, published = 1500.0, isRead = null)
                 tx.oncomplete = {
                     db.close()
                     cont.resume(Unit)
@@ -1668,6 +1669,23 @@ class IndexedDbArticleStoreTest {
         assertEquals(listOf(1, 3), store.observePage(ArticleFilter.UnreadOnly(), 0..49).first().map { it.id })
         assertEquals(2, store.observeUnreadCount(ArticleFilter.All).first())
         assertEquals(0, store.observeUnreadCount(ArticleFilter.ByFeed(2)).first())
+        store.close()
+    }
+
+    @Test
+    fun upgradeFromV4SurvivesAnArticleWithoutReadState() = runTest {
+        // A throw in the backfill would abort the upgrade, and every later open would
+        // retry it and fail the same way.
+        val dbName = "test_v4_upgrade_malformed_${Random.nextInt(0, Int.MAX_VALUE)}"
+        openedDbs.add(dbName)
+        createV4Database(dbName, withMalformedRecord = true)
+
+        val store = IndexedDbArticleStore.open(dbName)
+
+        assertEquals(listOf(2, 4, 1, 3), store.observePage(ArticleFilter.All, 0..49).first().map { it.id })
+        val repaired = store.observePage(ArticleFilter.ByFeed(2), 0..49).first().single { it.id == 4 }
+        assertEquals(false, repaired.is_read, "a record without is_read is treated as unread")
+        assertEquals(3, store.observeUnreadCount(ArticleFilter.All).first())
         store.close()
     }
 }
