@@ -8,6 +8,7 @@ on:
     paths:
       - 'server/**'
       - 'Dockerfile'
+      - 'kotlin-js-store/**'
       - 'scripts/**'
       - '.github/workflows/docker.yml'
 
