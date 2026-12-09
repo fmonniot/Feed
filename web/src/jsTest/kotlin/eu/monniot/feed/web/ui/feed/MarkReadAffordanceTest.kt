@@ -169,6 +169,40 @@ class MarkReadAffordanceTest {
     }
 
     @Test
+    fun startMarkReadMarksTheButtonPendingUntilTheWriteSettles() {
+        markReadPendingIds.clear()
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        var rerenders = 0
+
+        startMarkRead(btn, "test-42", markAsRead = { /* still in flight */ }, rerender = { rerenders++ })
+
+        kotlin.test.assertTrue(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals(setOf("test-42"), markReadPendingIds.toSet())
+        kotlin.test.assertEquals(0, rerenders)
+        markReadPendingIds.clear()
+    }
+
+    @Test
+    fun startMarkReadDropsPendingAndRerendersWhenTheWriteFails() {
+        markReadPendingIds.clear()
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        var rerenders = 0
+
+        startMarkRead(btn, "test-42", markAsRead = { onFailure -> onFailure() }, rerender = { rerenders++ })
+
+        kotlin.test.assertTrue(markReadPendingIds.isEmpty(), "a failed write must not leave the ✓ pending")
+        kotlin.test.assertEquals(1, rerenders, "a failed write must redraw the row with an empty ✓")
+    }
+
+    @Test
     fun pruneMarkReadPendingKeepsOnlyDisplayedUnreadArticles() {
         markReadPendingIds.clear()
         markReadPendingIds.addAll(listOf("still-unread", "now-read", "gone"))

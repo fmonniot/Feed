@@ -882,13 +882,18 @@ class FeedViewModel(
     fun onForeground() = setActive(true)
     fun onBackground() = setActive(false)
 
-    fun markAsRead(articleId: String) {
+    /**
+     * [onFailure] runs after the error is logged and reported, so a caller that
+     * showed the article as read ahead of the write can take that back.
+     */
+    fun markAsRead(articleId: String, onFailure: () -> Unit = {}) {
         coroutineScope.launch {
             try {
                 repository.markAsRead(articleId.toInt())
             } catch (e: Exception) {
                 Logger.e(TAG, "markAsRead($articleId) failed", e)
                 if (!onApiError(e)) _uiState.value = UiState.Error("Failed to mark as read")
+                onFailure()
             }
         }
     }

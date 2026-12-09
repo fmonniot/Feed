@@ -132,6 +132,26 @@ class FeedViewModelErrorLoggingTest {
     }
 
     @Test
+    fun markAsReadRunsOnFailureWhenTheWriteFails() = runTest {
+        val vm = makeVm(this)
+        var failures = 0
+        vm.markAsRead("42", onFailure = { failures++ })
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, failures)
+        vm.close()
+    }
+
+    @Test
+    fun markAsReadSkipsOnFailureWhenTheWriteSucceeds() = runTest {
+        val vm = makeVm(this, repo = eu.monniot.feed.shared.test.FakeFeedRepository())
+        var failures = 0
+        vm.markAsRead("42", onFailure = { failures++ })
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, failures)
+        vm.close()
+    }
+
+    @Test
     fun markAsUnreadLogsExceptionBeforeMapping() = runTest {
         val vm = makeVm(this)
         vm.markAsUnread("42")

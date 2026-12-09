@@ -677,12 +677,34 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
             val articleId = btn.getAttribute("data-article-id") ?: continue
             btn.addEventListener("click", { event ->
                 event.stopPropagation()
-                markReadPendingIds.add(articleId)
-                showMarkReadPending(btn)
-                viewModel.markAsRead(articleId)
+                startMarkRead(
+                    btn,
+                    articleId,
+                    markAsRead = { onFailure -> viewModel.markAsRead(articleId, onFailure) },
+                    rerender = { updateArticleListRows(viewModel) },
+                )
             })
             wireMarkReadHover(btn)
         }
+    }
+}
+
+/**
+ * Handles a click on a row's ✓: fill it now and record it as pending, then start
+ * the write. If the write fails the article is still unread, so drop the pending
+ * id and [rerender] to put the empty ✓ back.
+ */
+internal fun startMarkRead(
+    btn: HTMLElement,
+    articleId: String,
+    markAsRead: (onFailure: () -> Unit) -> Unit,
+    rerender: () -> Unit,
+) {
+    markReadPendingIds.add(articleId)
+    showMarkReadPending(btn)
+    markAsRead {
+        markReadPendingIds.remove(articleId)
+        rerender()
     }
 }
 
