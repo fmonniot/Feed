@@ -1,0 +1,85 @@
+name: Refresh yarn.lock
+
+# Dependabot cannot update kotlin-js-store/yarn.lock: there is no checked-in
+# package.json, because Kotlin/JS generates it at build time. This re-resolves the
+# lock file from scratch each week and opens (or updates) a pull request.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-yarn-lock
+
+jobs:
+  refresh:
+    name: Refresh yarn.lock
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      # Kotlin runs yarn with --ignore-scripts, so no package code executes here.
+      # The tests run in the pull request's own CI.
+      - name: Resolve lock file from scratch
+        run: |
+          rm kotlin-js-store/yarn.lock
+          ./gradlew kotlinUpgradeYarnLock
+
+      - name: Open or update pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: deps/refresh-yarn-lock
+        run: |
+          LOCK=kotlin-js-store/yarn.lock
+          BOT_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+
+          if git diff --quiet -- "$LOCK"; then
+            echo "Lock file is already up to date."
+            exit 0
+          fi
+
+          gh auth setup-git
+          open_pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')
+          if [ -n "$open_pr" ]; then
+            git fetch --depth=1 origin "$BRANCH"
+            if [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT_EMAIL" ]; then
+              echo "::warning::#$open_pr has manual commits; not overwriting them."
+              exit 0
+            fi
+            if git diff --quiet FETCH_HEAD -- "$LOCK"; then
+              echo "#$open_pr already has this lock file."
+              exit 0
+            fi
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email "$BOT_EMAIL"
+          git switch -C "$BRANCH"
+          git commit -m 'build(deps): Refresh yarn.lock' -- "$LOCK"
+          git push --force origin "$BRANCH"
+
+          if [ -z "$open_pr" ]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title 'build(deps): Refresh yarn.lock' \
+              --body 'Weekly re-resolve of `kotlin-js-store/yarn.lock` from scratch. Select **Approve workflows to run** to start CI. This branch is force-pushed on later runs unless it has manual commits.'
+          fi
