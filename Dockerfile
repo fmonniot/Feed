@@ -12,6 +12,10 @@ COPY gradlew gradlew.bat settings.gradle.kts build.gradle.kts gradle.properties 
 COPY gradle/ gradle/
 COPY shared/ shared/
 COPY web/ web/
+# The yarn lock pins the npm build toolchain (webpack, etc.). Without it Kotlin/JS
+# resolves every package fresh; with it, a lock that no longer matches the build's
+# dependencies fails :kotlinStoreYarnLock instead of silently re-resolving.
+COPY kotlin-js-store/ kotlin-js-store/
 # Stub out :app so Gradle's project-directory check passes without the Android SDK.
 RUN mkdir -p app && touch app/build.gradle.kts
 # fingerprintWebDistribution assembles the cache-busted bundle (content-hashed JS +
