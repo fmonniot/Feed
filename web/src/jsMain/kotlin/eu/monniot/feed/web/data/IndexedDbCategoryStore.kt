@@ -80,7 +80,7 @@ class IndexedDbCategoryStore private constructor(
                 val request = factory.open(name, version)
                 request.onupgradeneeded = { event ->
                     val db = event.target.asDynamic().result.unsafeCast<IDBDatabase>()
-                    ensureFeedDbSchema(db)
+                    ensureFeedDbSchema(db, request.asDynamic().transaction.unsafeCast<IDBTransaction>())
                 }
                 request.asDynamic().onblocked = {
                     console.warn(

@@ -413,6 +413,25 @@ internal var selectModeActive: Boolean = false
  */
 internal var selectedArticleIds: MutableSet<String> = mutableSetOf()
 
+/**
+ * Articles whose ✓ was clicked but whose mark-read hasn't reached the store yet.
+ * Module-level so the filled ✓ survives the row re-renders that other flows
+ * trigger while the write is still queued (e.g. behind a sync); a re-render reads
+ * the store, which still says unread. Pruned by [pruneMarkReadPending].
+ */
+internal val markReadPendingIds: MutableSet<String> = mutableSetOf()
+
+/**
+ * Drops pending ids whose article is now read or no longer displayed. A read
+ * article has no ✓ to fill, and an article that left the list needs no pending
+ * state; if it comes back unread later, it draws an empty ✓ again.
+ */
+internal fun pruneMarkReadPending(displayItems: List<ArticleItem>) {
+    if (markReadPendingIds.isEmpty()) return
+    val stillUnread = displayItems.filter { !it.isRead }.mapTo(mutableSetOf()) { it.id }
+    markReadPendingIds.retainAll(stillUnread)
+}
+
 /** Resets multi-select mode entirely — used on feed/route switches and after a batch action completes. */
 internal fun clearSelectMode() {
     selectModeActive = false
@@ -562,6 +581,7 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
     val selectedArticleId = viewModel.selectedArticleId.value
     val density = viewModel.prefs.value.density
     val displayItems = currentDisplayItems(viewModel)
+    pruneMarkReadPending(displayItems)
 
     val route = currentRoute()
     val showAll = route is Route.AllArticles || (route as? Route.Article)?.fromAll == true
@@ -597,6 +617,7 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
                     density = density,
                     selectModeActive = selectModeActive,
                     checked = item.id in selectedArticleIds,
+                    markReadPending = item.id in markReadPendingIds,
                 )
             }
             // #113: loading indicator (not a clickable button) while more articles
@@ -656,20 +677,69 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
             val articleId = btn.getAttribute("data-article-id") ?: continue
             btn.addEventListener("click", { event ->
                 event.stopPropagation()
-                viewModel.markAsRead(articleId)
+                startMarkRead(
+                    btn,
+                    articleId,
+                    markAsRead = { onFailure -> viewModel.markAsRead(articleId, onFailure) },
+                    rerender = { updateArticleListRows(viewModel) },
+                )
             })
-            btn.addEventListener("mouseenter", {
-                btn.style.borderColor = "var(--feed-borderStrong)"
-                btn.style.background = "var(--feed-panel)"
-                btn.style.color = "var(--feed-ink2)"
-            })
-            btn.addEventListener("mouseleave", {
-                btn.style.borderColor = "var(--feed-border)"
-                btn.style.background = "transparent"
-                btn.style.color = "var(--feed-ink3)"
-            })
+            wireMarkReadHover(btn)
         }
     }
+}
+
+/**
+ * Handles a click on a row's ✓: fill it now and record it as pending, then start
+ * the write. If the write fails the article is still unread, so drop the pending
+ * id and [rerender] to put the empty ✓ back.
+ */
+internal fun startMarkRead(
+    btn: HTMLElement,
+    articleId: String,
+    markAsRead: (onFailure: () -> Unit) -> Unit,
+    rerender: () -> Unit,
+) {
+    markReadPendingIds.add(articleId)
+    showMarkReadPending(btn)
+    markAsRead {
+        markReadPendingIds.remove(articleId)
+        rerender()
+    }
+}
+
+/**
+ * Hover styling for a row's ✓ button. A pending button keeps its fill: hovering
+ * it must not take back the acknowledgment of the click.
+ */
+internal fun wireMarkReadHover(btn: HTMLElement) {
+    btn.addEventListener("mouseenter", {
+        if (btn.hasAttribute("data-pending")) return@addEventListener
+        btn.style.borderColor = "var(--feed-borderStrong)"
+        btn.style.background = "var(--feed-panel)"
+        btn.style.color = "var(--feed-ink2)"
+    })
+    btn.addEventListener("mouseleave", {
+        if (btn.hasAttribute("data-pending")) return@addEventListener
+        btn.style.borderColor = "var(--feed-border)"
+        btn.style.background = "transparent"
+        btn.style.color = "var(--feed-ink3)"
+    })
+}
+
+private const val MARK_READ_PENDING_COLOR = "var(--feed-accent)"
+private const val MARK_READ_PENDING_INK = "white"
+
+/**
+ * Fill the check button the moment it's clicked, so the click is acknowledged even
+ * if the store write is queued behind a sync. Re-renders before the write lands draw
+ * the same fill from [markReadPendingIds]; the one after it drops the button.
+ */
+internal fun showMarkReadPending(btn: HTMLElement) {
+    btn.setAttribute("data-pending", "")
+    btn.style.borderColor = MARK_READ_PENDING_COLOR
+    btn.style.background = MARK_READ_PENDING_COLOR
+    btn.style.color = MARK_READ_PENDING_INK
 }
 
 // Internal visibility so tests can call this directly to inspect rendered DOM.
@@ -679,6 +749,7 @@ internal fun TagConsumer<HTMLElement>.articleRow(
     density: Density,
     selectModeActive: Boolean = false,
     checked: Boolean = false,
+    markReadPending: Boolean = false,
 ) {
     val rowPadding = when (density) {
         Density.Compact -> "10px 18px"
@@ -811,16 +882,23 @@ internal fun TagConsumer<HTMLElement>.articleRow(
                             button(type = ButtonType.button) {
                                 attributes["data-mark-read"] = ""
                                 attributes["data-article-id"] = item.id
+                                if (markReadPending) attributes["data-pending"] = ""
                                 attributes["style"] = buildString {
                                     append("all: unset;")
                                     append("cursor: pointer;")
                                     append("width: 22px; height: 22px;")
                                     append("border-radius: 3px;")
-                                    append("border: 1px solid var(--feed-border);")
+                                    if (markReadPending) {
+                                        append("border: 1px solid $MARK_READ_PENDING_COLOR;")
+                                        append("background: $MARK_READ_PENDING_COLOR;")
+                                        append("color: $MARK_READ_PENDING_INK;")
+                                    } else {
+                                        append("border: 1px solid var(--feed-border);")
+                                        append("color: var(--feed-ink3);")
+                                    }
                                     append("display: inline-flex;")
                                     append("align-items: center;")
                                     append("justify-content: center;")
-                                    append("color: var(--feed-ink3);")
                                     append("font-size: 11px;")
                                     append("transition: border-color .1s, color .1s, background .1s;")
                                     append("flex-shrink: 0;")

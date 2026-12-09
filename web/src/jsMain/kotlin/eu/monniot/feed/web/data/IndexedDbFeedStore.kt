@@ -97,7 +97,7 @@ class IndexedDbFeedStore private constructor(
                 val request = factory.open(name, version)
                 request.onupgradeneeded = { event ->
                     val db = event.target.asDynamic().result.unsafeCast<IDBDatabase>()
-                    ensureFeedDbSchema(db)
+                    ensureFeedDbSchema(db, request.asDynamic().transaction.unsafeCast<IDBTransaction>())
                 }
                 // An upgrade elsewhere is waiting on a connection that hasn't closed.
                 // `onblocked` doesn't reject the request — it stays pending and may still

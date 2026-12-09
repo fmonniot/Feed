@@ -6,6 +6,7 @@ import eu.monniot.feed.web.ui.dom.render
 import kotlinx.browser.document
 import kotlinx.html.dom.append
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -90,6 +91,131 @@ class MarkReadAffordanceTest {
             }
         }
         kotlin.test.assertTrue(foundDot, "unread dot must still be present alongside the mark-read button")
+    }
+
+    @Test
+    fun markReadButtonFillsImmediatelyWhenPending() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+
+        showMarkReadPending(btn)
+
+        kotlin.test.assertTrue(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background)
+    }
+
+    @Test
+    fun pendingMarkReadButtonRendersFilled() {
+        // A re-render while the write is still queued must keep the click's fill:
+        // the store still says unread, so the fill comes from the pending flag.
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(
+                item = unreadArticle(),
+                isSelected = false,
+                density = Density.Regular,
+                markReadPending = true,
+            )
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        kotlin.test.assertTrue(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background)
+        kotlin.test.assertEquals("white", btn.style.color)
+    }
+
+    @Test
+    fun markReadButtonNotFilledWhenNotPending() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        kotlin.test.assertFalse(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals("var(--feed-ink3)", btn.style.color)
+    }
+
+    @Test
+    fun hoveringPendingMarkReadButtonKeepsItsFill() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        wireMarkReadHover(btn)
+
+        showMarkReadPending(btn)
+        btn.dispatchEvent(Event("mouseenter"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background, "mouseenter must keep the fill")
+        btn.dispatchEvent(Event("mouseleave"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background, "mouseleave must keep the fill")
+    }
+
+    @Test
+    fun hoveringIdleMarkReadButtonHighlightsIt() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        wireMarkReadHover(btn)
+
+        btn.dispatchEvent(Event("mouseenter"))
+        kotlin.test.assertEquals("var(--feed-panel)", btn.style.background)
+        btn.dispatchEvent(Event("mouseleave"))
+        kotlin.test.assertEquals("transparent", btn.style.background)
+    }
+
+    @Test
+    fun startMarkReadMarksTheButtonPendingUntilTheWriteSettles() {
+        markReadPendingIds.clear()
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        var rerenders = 0
+
+        startMarkRead(btn, "test-42", markAsRead = { /* still in flight */ }, rerender = { rerenders++ })
+
+        kotlin.test.assertTrue(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals(setOf("test-42"), markReadPendingIds.toSet())
+        kotlin.test.assertEquals(0, rerenders)
+        markReadPendingIds.clear()
+    }
+
+    @Test
+    fun startMarkReadDropsPendingAndRerendersWhenTheWriteFails() {
+        markReadPendingIds.clear()
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        var rerenders = 0
+
+        startMarkRead(btn, "test-42", markAsRead = { onFailure -> onFailure() }, rerender = { rerenders++ })
+
+        kotlin.test.assertTrue(markReadPendingIds.isEmpty(), "a failed write must not leave the ✓ pending")
+        kotlin.test.assertEquals(1, rerenders, "a failed write must redraw the row with an empty ✓")
+    }
+
+    @Test
+    fun pruneMarkReadPendingKeepsOnlyDisplayedUnreadArticles() {
+        markReadPendingIds.clear()
+        markReadPendingIds.addAll(listOf("still-unread", "now-read", "gone"))
+
+        pruneMarkReadPending(
+            listOf(
+                unreadArticle().copy(id = "still-unread"),
+                unreadArticle().copy(id = "now-read", isRead = true),
+            ),
+        )
+
+        kotlin.test.assertEquals(setOf("still-unread"), markReadPendingIds.toSet())
+        markReadPendingIds.clear()
     }
 
     // -------------------------------------------------------------------------

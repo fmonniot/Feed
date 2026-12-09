@@ -1522,4 +1522,170 @@ class IndexedDbArticleStoreTest {
         store.close()
         feedStore.close()
     }
+
+    // -----------------------------------------------------------------------
+    // Indexed queries (mark-read latency)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Write a record that [jsToArticle] cannot deserialize (no `guid`), so any
+     * query that loads it fails. Pins that a query doesn't walk rows outside its
+     * result — the cost that made "mark read" lag by seconds.
+     */
+    private suspend fun putPoisonedRecord(
+        store: IndexedDbArticleStore,
+        id: Int,
+        feedId: Int,
+        published: Double,
+        isRead: Boolean,
+    ) {
+        store.withTransaction(arrayOf(IndexedDbArticleStore.STORE_ARTICLES), "readwrite", bumpVersion = true) { tx ->
+            val record = js("{}")
+            record.id = id
+            record.feed_id = feedId
+            record.published = published
+            record.is_read = isRead
+            record.seq = id.toDouble()
+            setIndexKeys(record)
+            tx.objectStore(IndexedDbArticleStore.STORE_ARTICLES).put(record)
+        }
+    }
+
+    @Test
+    fun unreadQueriesNeverLoadReadArticles() = runTest {
+        val store = createStore()
+        store.upsert(listOf(article(1, published = 1000), article(2, published = 3000)))
+        putPoisonedRecord(store, id = 99, feedId = 1, published = 2000.0, isRead = true)
+
+        val page = store.observePage(ArticleFilter.UnreadOnly(), 0..49).first()
+
+        assertEquals(listOf(2, 1), page.map { it.id })
+        assertEquals(2, store.observeUnreadCount(ArticleFilter.All).first())
+        assertEquals(2, store.observeUnreadCount(ArticleFilter.ByFeed(1)).first())
+        assertEquals(setOf(1, 2), store.unreadIds(ArticleFilter.All).toSet())
+        assertEquals(setOf(1, 2), store.unreadIds(ArticleFilter.ByFeed(1)).toSet())
+        store.close()
+    }
+
+    @Test
+    fun pageQueriesStopAtTheEndOfTheirScopeAndWindow() = runTest {
+        val store = createStore()
+        store.upsert(listOf(article(1, published = 3000), article(2, published = 2000)))
+        putPoisonedRecord(store, id = 99, feedId = 2, published = 1000.0, isRead = false)
+
+        assertEquals(listOf(1, 2), store.observePage(ArticleFilter.All, 0..1).first().map { it.id })
+        assertEquals(listOf(1, 2), store.observePage(ArticleFilter.ByFeed(1), 0..49).first().map { it.id })
+        store.close()
+    }
+
+    @Test
+    fun markReadMovesArticleOutOfUnreadIndexesAndBack() = runTest {
+        val store = createStore()
+        store.upsert(listOf(article(1, published = 2000), article(2, published = 1000)))
+
+        store.markRead(1, isRead = true)
+        assertEquals(listOf(2), store.observePage(ArticleFilter.UnreadOnly(), 0..49).first().map { it.id })
+        assertEquals(1, store.observeUnreadCount(ArticleFilter.ByFeed(1)).first())
+
+        store.markRead(1, isRead = false)
+        assertEquals(listOf(1, 2), store.observePage(ArticleFilter.UnreadOnly(), 0..49).first().map { it.id })
+        assertEquals(2, store.observeUnreadCount(ArticleFilter.ByFeed(1)).first())
+        store.close()
+    }
+
+    @Test
+    fun unreadPageSlotsKeptReadArticleAmongNullPublished() = runTest {
+        val store = createStore()
+        store.upsert(
+            listOf(
+                article(1, published = null, seq = 10),
+                article(2, published = null, seq = 20, isRead = true),
+                article(3, published = null, seq = 30),
+                article(4, published = 500, seq = 5),
+            )
+        )
+
+        val filter = ArticleFilter.UnreadOnly(keepArticleId = 2)
+        assertEquals(listOf(4, 3, 2, 1), store.observePage(filter, 0..49).first().map { it.id })
+        assertEquals(listOf(3, 2), store.observePage(filter, 1..2).first().map { it.id })
+        store.close()
+    }
+
+    // -----------------------------------------------------------------------
+    // v4 -> v5 upgrade path (derived-key indexes)
+    // -----------------------------------------------------------------------
+
+    /** A v4 database: articles carry no derived keys and use the old index. */
+    private suspend fun createV4Database(name: String, withMalformedRecord: Boolean = false) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val request = getIndexedDB().open(name, 4)
+            request.onupgradeneeded = {
+                val db = request.result.unsafeCast<IDBDatabase>()
+                val store = db.createObjectStore(IndexedDbArticleStore.STORE_ARTICLES, js("({keyPath: 'id'})"))
+                store.createIndex("by_published_seq", arrayOf("published", "seq"))
+                store.createIndex("by_feed_id", "feed_id")
+                db.createObjectStore(IndexedDbArticleStore.STORE_META, js("({keyPath: 'key'})"))
+                db.createObjectStore(IndexedDbArticleStore.STORE_PENDING_MUTATIONS, js("({keyPath: 'id'})"))
+                db.createObjectStore(IndexedDbFeedStore.STORE_FEEDS, js("({keyPath: 'id'})"))
+                db.createObjectStore(IndexedDbCategoryStore.STORE_CATEGORIES, js("({keyPath: 'id'})"))
+            }
+            request.onsuccess = {
+                val db = request.result.unsafeCast<IDBDatabase>()
+                val tx = db.transaction(arrayOf(IndexedDbArticleStore.STORE_ARTICLES), "readwrite")
+                fun put(id: Int, feedId: Int, published: Double?, isRead: Boolean?) {
+                    val record = js("{}")
+                    record.id = id
+                    record.feed_id = feedId
+                    record.guid = "guid-$id"
+                    record.published = published
+                    if (isRead != null) record.is_read = isRead
+                    record.seq = id.toDouble()
+                    tx.objectStore(IndexedDbArticleStore.STORE_ARTICLES).put(record)
+                }
+                put(1, feedId = 1, published = 1000.0, isRead = false)
+                put(2, feedId = 2, published = 2000.0, isRead = true)
+                put(3, feedId = 1, published = null, isRead = false)
+                if (withMalformedRecord) put(4, feedId = 2, published = 1500.0, isRead = null)
+                tx.oncomplete = {
+                    db.close()
+                    cont.resume(Unit)
+                }
+                tx.onerror = { cont.resumeWithException(RuntimeException("seed tx error")) }
+            }
+            request.onerror = { cont.resumeWithException(RuntimeException("v4 open failed")) }
+        }
+    }
+
+    @Test
+    fun upgradeFromV4BackfillsIndexKeysOnExistingArticles() = runTest {
+        val dbName = "test_v4_upgrade_${Random.nextInt(0, Int.MAX_VALUE)}"
+        openedDbs.add(dbName)
+        createV4Database(dbName)
+
+        val store = IndexedDbArticleStore.open(dbName)
+
+        assertEquals(listOf(2, 1, 3), store.observePage(ArticleFilter.All, 0..49).first().map { it.id })
+        assertEquals(listOf(1, 3), store.observePage(ArticleFilter.ByFeed(1), 0..49).first().map { it.id })
+        assertEquals(listOf(1, 3), store.observePage(ArticleFilter.UnreadOnly(), 0..49).first().map { it.id })
+        assertEquals(2, store.observeUnreadCount(ArticleFilter.All).first())
+        assertEquals(0, store.observeUnreadCount(ArticleFilter.ByFeed(2)).first())
+        store.close()
+    }
+
+    @Test
+    fun upgradeFromV4SurvivesAnArticleWithoutReadState() = runTest {
+        // A throw in the backfill would abort the upgrade, and every later open would
+        // retry it and fail the same way.
+        val dbName = "test_v4_upgrade_malformed_${Random.nextInt(0, Int.MAX_VALUE)}"
+        openedDbs.add(dbName)
+        createV4Database(dbName, withMalformedRecord = true)
+
+        val store = IndexedDbArticleStore.open(dbName)
+
+        assertEquals(listOf(2, 4, 1, 3), store.observePage(ArticleFilter.All, 0..49).first().map { it.id })
+        val repaired = store.observePage(ArticleFilter.ByFeed(2), 0..49).first().single { it.id == 4 }
+        assertEquals(false, repaired.is_read, "a record without is_read is treated as unread")
+        assertEquals(3, store.observeUnreadCount(ArticleFilter.All).first())
+        store.close()
+    }
 }
