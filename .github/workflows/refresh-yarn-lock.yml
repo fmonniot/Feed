@@ -2,24 +2,44 @@ name: Refresh yarn.lock
 
 # Dependabot cannot update kotlin-js-store/yarn.lock: there is no checked-in
 # package.json, because Kotlin/JS generates it at build time. This re-resolves the
-# lock file from scratch each week and opens (or updates) a pull request.
+# lock file from scratch each week and opens a pull request with the result.
+#
+# The pull request is opened by a dedicated GitHub App (see "Setup" below), not with
+# GITHUB_TOKEN. That keeps "Allow GitHub Actions to create and approve pull requests"
+# off for every workflow in the repository, and lets the pull request's own CI start
+# without a manual "Approve workflows to run".
+#
+# The two jobs keep the build away from any write credential: `resolve` runs Gradle,
+# the Kotlin/JS plugin and yarn with a read-only token, and `publish` runs no build
+# code at all. It only commits the resolved file and talks to the GitHub API.
+#
+# Setup: a GitHub App installed on this repository only, with repository permissions
+# Contents (read and write) and Pull requests (read and write). Its client ID is the
+# YARN_LOCK_BOT_CLIENT_ID variable and its private key the YARN_LOCK_BOT_PRIVATE_KEY
+# secret.
 
 on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: refresh-yarn-lock
 
+env:
+  LOCK: kotlin-js-store/yarn.lock
+
 jobs:
-  refresh:
-    name: Refresh yarn.lock
+  resolve:
+    name: Resolve yarn.lock
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      base: ${{ steps.diff.outputs.base }}
 
     steps:
       - uses: actions/checkout@v7
@@ -42,44 +62,100 @@ jobs:
       # The tests run in the pull request's own CI.
       - name: Resolve lock file from scratch
         run: |
-          rm kotlin-js-store/yarn.lock
+          rm "$LOCK"
           ./gradlew kotlinUpgradeYarnLock
 
-      - name: Open or update pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: deps/refresh-yarn-lock
+      - name: Compare with main
+        id: diff
         run: |
-          LOCK=kotlin-js-store/yarn.lock
-          BOT_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
-
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if git diff --quiet -- "$LOCK"; then
             echo "Lock file is already up to date."
-            exit 0
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - uses: actions/upload-artifact@v7
+        if: steps.diff.outputs.changed == 'true'
+        with:
+          name: yarn-lock
+          path: ${{ env.LOCK }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Open pull request
+    needs: resolve
+    if: needs.resolve.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+
+    steps:
+      - name: Create app token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.YARN_LOCK_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.YARN_LOCK_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The same main commit the lock file was resolved against.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.base }}
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: yarn-lock
+          path: kotlin-js-store
+
+      # Each refresh is a new branch cut from main, so pushing never rewrites history
+      # that already contains other commits (and never needs the `workflows`
+      # permission to carry workflow changes from main onto an old branch). An open
+      # refresh PR is closed as superseded, unless someone else has committed to it.
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          PREFIX: deps/yarn-lock-
+        run: |
+          BOT_EMAIL="$(gh api "/users/$BOT" --jq .id)+$BOT@users.noreply.github.com"
           gh auth setup-git
-          open_pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')
-          if [ -n "$open_pr" ]; then
-            git fetch --depth=1 origin "$BRANCH"
-            if [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT_EMAIL" ]; then
-              echo "::warning::#$open_pr has manual commits; not overwriting them."
-              exit 0
-            fi
+
+          superseded=()
+          while read -r pr head; do
+            [ -n "$pr" ] || continue
+            git fetch --depth=1 origin "$head"
             if git diff --quiet FETCH_HEAD -- "$LOCK"; then
-              echo "#$open_pr already has this lock file."
+              echo "#$pr already has this lock file."
               exit 0
             fi
-          fi
+            others=$(gh pr view "$pr" --json commits \
+              --jq "[.commits[].authors[].email | select(. != \"$BOT_EMAIL\")] | length")
+            if [ "$others" != 0 ]; then
+              echo "::warning::#$pr has commits from someone else; leaving it open and not opening another."
+              exit 0
+            fi
+            superseded+=("$pr")
+          done < <(gh pr list --state open --limit 100 --json number,headRefName \
+            --jq ".[] | select(.headRefName | startswith(\"$PREFIX\")) | \"\(.number) \(.headRefName)\"")
 
-          git config user.name 'github-actions[bot]'
+          branch="$PREFIX$(date -u +%Y-%m-%d)-$GITHUB_RUN_ID"
+          git config user.name "$BOT"
           git config user.email "$BOT_EMAIL"
-          git switch -C "$BRANCH"
+          git switch -c "$branch"
           git commit -m 'build(deps): Refresh yarn.lock' -- "$LOCK"
-          git push --force origin "$BRANCH"
+          git push origin "$branch"
 
-          if [ -z "$open_pr" ]; then
-            gh pr create --base main --head "$BRANCH" \
-              --title 'build(deps): Refresh yarn.lock' \
-              --body 'Weekly re-resolve of `kotlin-js-store/yarn.lock` from scratch. Select **Approve workflows to run** to start CI. This branch is force-pushed on later runs unless it has manual commits.'
-          fi
+          url=$(gh pr create --base main --head "$branch" \
+            --title 'build(deps): Refresh yarn.lock' \
+            --body 'Weekly re-resolve of `kotlin-js-store/yarn.lock` from scratch, by the Refresh yarn.lock workflow. Next week'"'"'s refresh closes this pull request and opens a new one, unless someone else has committed to it.')
+          echo "Opened $url"
+
+          for pr in "${superseded[@]}"; do
+            gh pr close "$pr" --delete-branch --comment "Superseded by $url."
+          done
