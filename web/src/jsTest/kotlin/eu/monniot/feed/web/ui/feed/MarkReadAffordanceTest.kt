@@ -6,6 +6,7 @@ import eu.monniot.feed.web.ui.dom.render
 import kotlinx.browser.document
 import kotlinx.html.dom.append
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -134,6 +135,37 @@ class MarkReadAffordanceTest {
         val btn = host.querySelector("[data-mark-read]") as HTMLElement
         kotlin.test.assertFalse(btn.hasAttribute("data-pending"))
         kotlin.test.assertEquals("var(--feed-ink3)", btn.style.color)
+    }
+
+    @Test
+    fun hoveringPendingMarkReadButtonKeepsItsFill() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        wireMarkReadHover(btn)
+
+        showMarkReadPending(btn)
+        btn.dispatchEvent(Event("mouseenter"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background, "mouseenter must keep the fill")
+        btn.dispatchEvent(Event("mouseleave"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background, "mouseleave must keep the fill")
+    }
+
+    @Test
+    fun hoveringIdleMarkReadButtonHighlightsIt() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        wireMarkReadHover(btn)
+
+        btn.dispatchEvent(Event("mouseenter"))
+        kotlin.test.assertEquals("var(--feed-panel)", btn.style.background)
+        btn.dispatchEvent(Event("mouseleave"))
+        kotlin.test.assertEquals("transparent", btn.style.background)
     }
 
     @Test

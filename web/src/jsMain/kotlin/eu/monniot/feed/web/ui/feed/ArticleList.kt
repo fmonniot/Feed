@@ -681,19 +681,28 @@ private fun updateArticleListRows(viewModel: FeedViewModel) {
                 showMarkReadPending(btn)
                 viewModel.markAsRead(articleId)
             })
-            btn.addEventListener("mouseenter", {
-                btn.style.borderColor = "var(--feed-borderStrong)"
-                btn.style.background = "var(--feed-panel)"
-                btn.style.color = "var(--feed-ink2)"
-            })
-            btn.addEventListener("mouseleave", {
-                if (btn.hasAttribute("data-pending")) return@addEventListener
-                btn.style.borderColor = "var(--feed-border)"
-                btn.style.background = "transparent"
-                btn.style.color = "var(--feed-ink3)"
-            })
+            wireMarkReadHover(btn)
         }
     }
+}
+
+/**
+ * Hover styling for a row's ✓ button. A pending button keeps its fill: hovering
+ * it must not take back the acknowledgment of the click.
+ */
+internal fun wireMarkReadHover(btn: HTMLElement) {
+    btn.addEventListener("mouseenter", {
+        if (btn.hasAttribute("data-pending")) return@addEventListener
+        btn.style.borderColor = "var(--feed-borderStrong)"
+        btn.style.background = "var(--feed-panel)"
+        btn.style.color = "var(--feed-ink2)"
+    })
+    btn.addEventListener("mouseleave", {
+        if (btn.hasAttribute("data-pending")) return@addEventListener
+        btn.style.borderColor = "var(--feed-border)"
+        btn.style.background = "transparent"
+        btn.style.color = "var(--feed-ink3)"
+    })
 }
 
 private const val MARK_READ_PENDING_COLOR = "var(--feed-accent)"
