@@ -106,6 +106,52 @@ class MarkReadAffordanceTest {
         kotlin.test.assertEquals("var(--feed-accent)", btn.style.background)
     }
 
+    @Test
+    fun pendingMarkReadButtonRendersFilled() {
+        // A re-render while the write is still queued must keep the click's fill:
+        // the store still says unread, so the fill comes from the pending flag.
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(
+                item = unreadArticle(),
+                isSelected = false,
+                density = Density.Regular,
+                markReadPending = true,
+            )
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        kotlin.test.assertTrue(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals("var(--feed-accent)", btn.style.background)
+        kotlin.test.assertEquals("white", btn.style.color)
+    }
+
+    @Test
+    fun markReadButtonNotFilledWhenNotPending() {
+        val host = document.createElement("div") as HTMLElement
+        host.append {
+            articleRow(item = unreadArticle(), isSelected = false, density = Density.Regular)
+        }
+        val btn = host.querySelector("[data-mark-read]") as HTMLElement
+        kotlin.test.assertFalse(btn.hasAttribute("data-pending"))
+        kotlin.test.assertEquals("var(--feed-ink3)", btn.style.color)
+    }
+
+    @Test
+    fun pruneMarkReadPendingKeepsOnlyDisplayedUnreadArticles() {
+        markReadPendingIds.clear()
+        markReadPendingIds.addAll(listOf("still-unread", "now-read", "gone"))
+
+        pruneMarkReadPending(
+            listOf(
+                unreadArticle().copy(id = "still-unread"),
+                unreadArticle().copy(id = "now-read", isRead = true),
+            ),
+        )
+
+        kotlin.test.assertEquals(setOf("still-unread"), markReadPendingIds.toSet())
+        markReadPendingIds.clear()
+    }
+
     // -------------------------------------------------------------------------
     // Reader ↩ Mark unread button (READ-7)
     // -------------------------------------------------------------------------
