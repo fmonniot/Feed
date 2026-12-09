@@ -10,6 +10,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
+      - 'kotlin-js-store/**'
       - '.github/workflows/kotlin.yml'
 
 jobs:

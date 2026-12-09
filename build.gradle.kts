@@ -39,24 +39,14 @@ tasks.withType<DependencyUpdatesTask> {
   }
 }
 
-// Kotlin/JS pins its own webpack/karma tooling versions internally, independent of
-// anything declared in our build.gradle.kts. Force yarn resolutions so transitive npm
-// packages with known CVEs (flagged by Dependabot against kotlin-js-store/yarn.lock)
-// get patched even though we don't depend on them directly.
-// See: https://github.com/fmonniot/Feed/security/dependabot
+// Kotlin/JS tooling pulls in npm packages we don't depend on directly. The weekly
+// "Refresh yarn.lock" workflow re-resolves them to the newest versions their ranges
+// allow, so only force a version here when a patched release is outside the range
+// being requested. Dependabot cannot update these pins, and a stale one holds a
+// package at a vulnerable version: remove each as soon as upstream catches up.
 rootProject.plugins.withType<YarnPlugin> {
     rootProject.the<YarnRootExtension>().apply {
-        resolution("webpack", "5.104.1")
-        resolution("webpack-dev-server", "5.2.5")
-        resolution("ws", "8.21.0")
-        resolution("shell-quote", "1.8.4")
-        resolution("serialize-javascript", "7.0.5")
-        resolution("qs", "6.15.2")
-        resolution("uuid", "11.1.1")
-        resolution("tmp", "0.2.6")
-        resolution("js-yaml", "4.2.0")
-        resolution("launch-editor", "2.14.1")
-        resolution("http-proxy-middleware", "2.0.10")
-        resolution("diff", "8.0.3")
+        resolution("ws", "8.23.0")                  // requested exactly (8.20.1) and as ~8.18.3
+        resolution("serialize-javascript", "7.1.3") // mocha requests ^6
     }
 }
