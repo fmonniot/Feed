@@ -165,7 +165,13 @@ class MarkReadAffordanceTest {
         btn.dispatchEvent(Event("mouseenter"))
         kotlin.test.assertEquals("var(--feed-panel)", btn.style.background)
         btn.dispatchEvent(Event("mouseleave"))
-        kotlin.test.assertEquals("transparent", btn.style.background)
+        // Browsers disagree on how a shorthand set to `transparent` reads back:
+        // older Chrome returns "transparent", Chrome 159 returns "none".
+        val reset = btn.style.background
+        kotlin.test.assertTrue(
+            reset == "transparent" || reset == "none",
+            "Expected background to reset to transparent, was <$reset>",
+        )
     }
 
     @Test
